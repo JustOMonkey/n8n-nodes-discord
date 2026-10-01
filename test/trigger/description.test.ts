@@ -1,6 +1,8 @@
 import type { INodeProperties, INodePropertyOptions } from 'n8n-workflow';
+import { runInNewContext } from 'node:vm';
 import { describe, expect, it } from 'vitest';
-import { triggerProperties } from '../../nodes/DiscordBotTrigger/description';
+import { DiscordBotTrigger } from '../../nodes/DiscordBotTrigger/DiscordBotTrigger.node';
+import { interactionOutputs, triggerProperties } from '../../nodes/DiscordBotTrigger/description';
 import { EVENT_CATALOG, type FilterKey } from '../../shared/events/catalog';
 import { FILTER_FIELDS } from '../../shared/events/filters';
 
@@ -64,5 +66,101 @@ describe('Discord Bot Trigger description', () => {
 	it('ignores the bot itself by default', () => {
 		const options = (property('options')?.options ?? []) as INodeProperties[];
 		expect(options.find((option) => option.name === 'ignoreSelf')?.default).toBe(true);
+	});
+});
+
+const INTERACTION_EVENTS = ['buttonClick', 'selectMenu', 'modalSubmit'];
+const optionValues = (properties: INodeProperties | undefined) =>
+	((properties?.options ?? []) as INodePropertyOptions[]).map((option) => option.value);
+
+describe('interaction parameters', () => {
+	it('shows routing and acknowledgement only for interaction events', () => {
+		for (const name of ['routing', 'ack']) {
+			expect(property(name)?.displayOptions?.show?.event).toEqual(INTERACTION_EVENTS);
+		}
+		expect(property('rules')?.displayOptions?.show).toMatchObject({
+			event: INTERACTION_EVENTS,
+			routing: ['rules'],
+		});
+		expect(property('fallback')?.displayOptions?.show).toMatchObject({ routing: ['rules'] });
+	});
+
+	it('shows the reply and modal builders for their acknowledgement', () => {
+		expect(property('content')?.displayOptions?.show).toMatchObject({
+			event: INTERACTION_EVENTS,
+			ack: ['reply'],
+		});
+		expect(property('modalFields')?.displayOptions?.show).toMatchObject({
+			event: ['buttonClick', 'selectMenu'],
+			ack: ['modal'],
+		});
+	});
+
+	it('offers every acknowledgement and per-rule override', () => {
+		expect(optionValues(property('ack'))).toEqual([
+			'deferReply',
+			'deferUpdate',
+			'reply',
+			'modal',
+			'workflow',
+		]);
+		const ruleFields = ((property('rules')?.options ?? [])[0] as { values: INodeProperties[] })
+			.values;
+		expect(optionValues(ruleFields.find((field) => field.name === 'ack'))).toEqual([
+			'deferReply',
+			'deferReplyEphemeral',
+			'deferUpdate',
+			'default',
+			'workflow',
+		]);
+	});
+});
+
+describe('interactionOutputs', () => {
+	it('gives one output per rule plus the fallback', () => {
+		expect(
+			interactionOutputs({
+				event: 'buttonClick',
+				routing: 'rules',
+				rules: { rule: [{ outputName: 'Yes' }, { outputName: '' }] },
+				fallback: true,
+			}),
+		).toEqual([
+			{ type: 'main', displayName: 'Yes' },
+			{ type: 'main', displayName: 'Rule 2' },
+			{ type: 'main', displayName: 'Fallback' },
+		]);
+	});
+
+	it('keeps one output otherwise', () => {
+		expect(
+			interactionOutputs({
+				event: 'messageCreate',
+				routing: 'rules',
+				rules: { rule: [{ outputName: 'Yes' }] },
+			}),
+		).toEqual([{ type: 'main' }]);
+		expect(interactionOutputs({ event: 'buttonClick', routing: 'single' })).toEqual([
+			{ type: 'main' },
+		]);
+		expect(interactionOutputs({ event: 'buttonClick', routing: 'rules', rules: {} })).toEqual([
+			{ type: 'main' },
+		]);
+	});
+
+	it('is evaluated by n8n from the node description', () => {
+		const outputs = new DiscordBotTrigger().description.outputs;
+		expect(typeof outputs).toBe('string');
+		const body = String(outputs).slice(3, -2);
+		// A fresh context proves the function uses nothing outside its own source.
+		const evaluate = ($parameter: object): unknown => runInNewContext(body, { $parameter });
+		expect(
+			evaluate({
+				event: 'buttonClick',
+				routing: 'rules',
+				rules: { rule: [{ outputName: 'No' }] },
+				fallback: false,
+			}),
+		).toEqual([{ type: 'main', displayName: 'No' }]);
 	});
 });

@@ -6,6 +6,9 @@ import {
 	eventsWithFilter,
 	type FilterKey,
 } from '../../shared/events/catalog';
+import { messageProperties } from '../../shared/builders/message/description';
+import { modalProperties } from '../../shared/builders/modal/description';
+import { INTERACTION_EVENTS } from '../../shared/interactions/payload';
 
 const MESSAGE_PAYLOAD_EVENTS = [
 	'messageCreate',
@@ -67,6 +70,187 @@ const CONNECTION_STATUS_OPTIONS: INodePropertyOptions[] = [
 const INTENT_NOTICE_SUFFIX =
 	'(tick it in the credential and in the Discord Developer Portal → Bot → Privileged Gateway Intents)';
 
+const INTERACTION_EVENT_NAMES: string[] = [...INTERACTION_EVENTS];
+const ON_INTERACTION = { event: INTERACTION_EVENT_NAMES };
+
+const ACK_OPTIONS: INodePropertyOptions[] = [
+	{
+		name: 'Defer Reply',
+		value: 'deferReply',
+		description: 'Shows "is thinking…"; answer later with Interaction → Edit Reply',
+	},
+	{
+		name: 'Defer Update',
+		value: 'deferUpdate',
+		description: 'Silent; the clicked message can be edited later',
+	},
+	{ name: 'Reply', value: 'reply', description: 'Sends the message defined below' },
+	{
+		name: 'Show Modal',
+		value: 'modal',
+		description: 'Opens the modal defined below (buttons and select menus only)',
+	},
+	{
+		name: 'Workflow Responds',
+		value: 'workflow',
+		description:
+			'The workflow answers with the Interaction actions; deferred automatically after the delay set in Options',
+	},
+];
+
+const ACK_OVERRIDE_OPTIONS: INodePropertyOptions[] = [
+	{ name: 'Defer Reply', value: 'deferReply' },
+	{ name: 'Defer Reply (Ephemeral)', value: 'deferReplyEphemeral' },
+	{ name: 'Defer Update', value: 'deferUpdate' },
+	{ name: 'Same as Acknowledge Below', value: 'default' },
+	{ name: 'Workflow Responds', value: 'workflow' },
+];
+
+const INTERACTION_PROPERTIES: INodeProperties[] = [
+	{
+		displayName: 'Routing',
+		name: 'routing',
+		type: 'options',
+		noDataExpression: true,
+		options: [
+			{
+				name: 'Rules',
+				value: 'rules',
+				description: 'One output per custom ID rule, e.g. Yes and No',
+			},
+			{
+				name: 'Single Output',
+				value: 'single',
+				description: 'Every interaction of the event goes to one output',
+			},
+		],
+		default: 'single',
+		displayOptions: { show: ON_INTERACTION },
+	},
+	{
+		displayName: 'Rules',
+		name: 'rules',
+		placeholder: 'Add Rule',
+		type: 'fixedCollection',
+		typeOptions: { multipleValues: true, sortable: true },
+		default: {},
+		displayOptions: { show: { ...ON_INTERACTION, routing: ['rules'] } },
+		options: [
+			{
+				displayName: 'Rule',
+				name: 'rule',
+				values: [
+					{
+						displayName: 'Output Name',
+						name: 'outputName',
+						type: 'string',
+						default: '',
+						description: 'Name of the output, e.g. Yes',
+					},
+					{
+						displayName: 'Custom ID',
+						name: 'operator',
+						type: 'options',
+						options: [
+							{ name: 'Equals', value: 'equals' },
+							{
+								name: 'Matches Regular Expression',
+								value: 'regex',
+								description: 'Named groups become parameters of the item',
+							},
+							{
+								name: 'Matches Template',
+								value: 'template',
+								description:
+									'Parts in braces, such as vote:{choice}, become parameters of the item',
+							},
+							{ name: 'Starts With', value: 'startsWith' },
+						],
+						default: 'equals',
+					},
+					{
+						displayName: 'Value',
+						name: 'value',
+						type: 'string',
+						default: '',
+						placeholder: 'vote:yes',
+					},
+					{
+						displayName: 'Acknowledge',
+						name: 'ack',
+						type: 'options',
+						options: ACK_OVERRIDE_OPTIONS,
+						default: 'default',
+					},
+				],
+			},
+		],
+	},
+	{
+		displayName: 'Fallback Output',
+		name: 'fallback',
+		type: 'boolean',
+		default: false,
+		description: 'Whether interactions matching no rule go to an extra "Fallback" output',
+		displayOptions: { show: { ...ON_INTERACTION, routing: ['rules'] } },
+	},
+	{
+		displayName: 'Acknowledge',
+		name: 'ack',
+		type: 'options',
+		noDataExpression: true,
+		options: ACK_OPTIONS,
+		default: 'deferUpdate',
+		description: 'How the bot answers Discord within 3 seconds, before the workflow runs',
+		displayOptions: { show: ON_INTERACTION },
+	},
+	{
+		displayName: 'Ephemeral',
+		name: 'ackEphemeral',
+		type: 'boolean',
+		default: true,
+		description: 'Whether only the user who clicked sees the answer',
+		displayOptions: { show: { ...ON_INTERACTION, ack: ['deferReply', 'reply'] } },
+	},
+	...messageProperties({ ...ON_INTERACTION, ack: ['reply'] }),
+	...modalProperties({ event: ['buttonClick', 'selectMenu'], ack: ['modal'] }),
+];
+
+interface InteractionOutputParameters {
+	event?: unknown;
+	routing?: unknown;
+	fallback?: unknown;
+	rules?: { rule?: Array<{ outputName?: unknown }> };
+}
+
+/**
+ * Outputs of the trigger: one per rule (plus Fallback) for routed interaction events.
+ * n8n evaluates this function from its source text, so it must not use anything outside it.
+ */
+export function interactionOutputs(
+	parameters: InteractionOutputParameters,
+): Array<{ type: 'main'; displayName?: string }> {
+	const interactionEvents = ['buttonClick', 'selectMenu', 'modalSubmit'];
+	if (
+		interactionEvents.indexOf(String(parameters.event)) === -1 ||
+		parameters.routing !== 'rules'
+	) {
+		return [{ type: 'main' }];
+	}
+	const rules = (parameters.rules && parameters.rules.rule) || [];
+	const outputs: Array<{ type: 'main'; displayName: string }> = rules.map((rule, index) => ({
+		type: 'main',
+		displayName:
+			typeof rule.outputName === 'string' && rule.outputName.trim() !== ''
+				? rule.outputName.trim()
+				: 'Rule ' + (index + 1),
+	}));
+	if (parameters.fallback === true) {
+		outputs.push({ type: 'main', displayName: 'Fallback' });
+	}
+	return outputs.length > 0 ? outputs : [{ type: 'main' }];
+}
+
 export const triggerProperties: INodeProperties[] = [
 	{
 		displayName: 'Event',
@@ -99,6 +283,7 @@ export const triggerProperties: INodeProperties[] = [
 		default: '',
 		displayOptions: { show: { event: eventsWithFilter('content') } },
 	},
+	...INTERACTION_PROPERTIES,
 	{
 		displayName: 'Filters',
 		name: 'filters',
@@ -287,6 +472,28 @@ export const triggerProperties: INodeProperties[] = [
 		default: {},
 		options: [
 			{
+				displayName: 'Auto Defer After (Ms)',
+				name: 'autoDeferMs',
+				type: 'number',
+				typeOptions: { minValue: 500, maxValue: 2900 },
+				default: 2500,
+				description:
+					'With Workflow Responds, delay after which the bot defers if the workflow has not answered (Discord allows 3 seconds)',
+				displayOptions: { show: { '/event': INTERACTION_EVENT_NAMES } },
+			},
+			{
+				displayName: 'Auto Defer Type',
+				name: 'autoDeferType',
+				type: 'options',
+				options: [
+					{ name: 'Defer Reply', value: 'deferReply' },
+					{ name: 'Defer Reply (Ephemeral)', value: 'deferReplyEphemeral' },
+					{ name: 'Defer Update', value: 'deferUpdate' },
+				],
+				default: 'deferUpdate',
+				displayOptions: { show: { '/event': INTERACTION_EVENT_NAMES } },
+			},
+			{
 				displayName: 'Download Attachments',
 				name: 'downloadAttachments',
 				type: 'boolean',
@@ -307,6 +514,15 @@ export const triggerProperties: INodeProperties[] = [
 				type: 'boolean',
 				default: false,
 				description: 'Whether to add the unmodified gateway packet under "raw"',
+			},
+			{
+				displayName: 'Not Allowed Reply',
+				name: 'notAllowedReply',
+				type: 'string',
+				default: '',
+				description:
+					'Private answer to users excluded by the user or role filters; empty sends nothing',
+				displayOptions: { show: { '/event': INTERACTION_EVENT_NAMES } },
 			},
 		],
 	},

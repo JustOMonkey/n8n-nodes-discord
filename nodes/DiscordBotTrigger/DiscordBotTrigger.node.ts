@@ -1,5 +1,4 @@
 import {
-	NodeConnectionTypes,
 	NodeOperationError,
 	type IDataObject,
 	type INodeType,
@@ -13,7 +12,7 @@ import { parseCredentials } from '../../shared/connection/options';
 import { DiscordConnectionRegistry } from '../../shared/connection/registry';
 import { getEventDefinition } from '../../shared/events/catalog';
 import { matchesFilters, parseFilters, type TriggerFilters } from '../../shared/events/filters';
-import { triggerProperties } from './description';
+import { interactionOutputs, triggerProperties } from './description';
 import { buildTriggerItem } from './output';
 
 export class DiscordBotTrigger implements INodeType {
@@ -29,7 +28,7 @@ export class DiscordBotTrigger implements INodeType {
 			name: 'Discord Bot Trigger',
 		},
 		inputs: [],
-		outputs: [NodeConnectionTypes.Main],
+		outputs: `={{(${interactionOutputs})($parameter)}}`,
 		credentials: [
 			{
 				name: 'discordBotApi',
