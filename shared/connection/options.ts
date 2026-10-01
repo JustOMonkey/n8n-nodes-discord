@@ -44,7 +44,8 @@ function readCount(raw: ICredentialDataDecryptedObject, key: string, fallback: n
 		: fallback;
 }
 
-function readPresence(raw: ICredentialDataDecryptedObject): PresenceData {
+/** Presence from `presenceStatus`, `activityType`, `activityName`, `activityUrl` (credential or node). */
+export function presenceFromSettings(raw: ICredentialDataDecryptedObject): PresenceData {
 	const statusValue = readString(raw, 'presenceStatus');
 	const presence: PresenceData = {
 		status: STATUSES.find((status) => status === statusValue) ?? 'online',
@@ -76,7 +77,7 @@ export function parseCredentials(
 			guildPresences: raw.intentGuildPresences === true,
 			messageContent: raw.intentMessageContent === true,
 		},
-		presence: readPresence(raw),
+		presence: presenceFromSettings(raw),
 		messageCacheSize: readCount(raw, 'messageCacheSize', DEFAULT_MESSAGE_CACHE_SIZE),
 		messageCacheLifetimeSeconds: readCount(
 			raw,
