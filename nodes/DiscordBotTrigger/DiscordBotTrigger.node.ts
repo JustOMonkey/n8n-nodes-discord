@@ -6,6 +6,15 @@ import {
 	type ITriggerFunctions,
 	type ITriggerResponse,
 } from 'n8n-workflow';
+import { DiscordInputError } from '../../shared/api/errors';
+import { isInteractionEvent } from '../../shared/interactions/payload';
+import type { InteractionClaim } from '../../shared/interactions/router';
+import {
+	createClaim,
+	outputsWith,
+	readInteractionSettings,
+	type InteractionSettings,
+} from './interactions';
 import type { Subscriber } from '../../shared/connection/DiscordConnection';
 import { connectionNodeError, describeError } from '../../shared/connection/errors';
 import { parseCredentials } from '../../shared/connection/options';
@@ -74,8 +83,38 @@ export class DiscordBotTrigger implements INodeType {
 		const reportFailure = (error: unknown): void =>
 			this.saveFailedExecution(new NodeOperationError(this.getNode(), describeError(error)));
 
+		let interactions: InteractionClaim | undefined;
+		if (isInteractionEvent(definition.name)) {
+			let interactionSettings: InteractionSettings;
+			try {
+				interactionSettings = await readInteractionSettings(this, definition.name, settings);
+			} catch (error) {
+				throw new NodeOperationError(this.getNode(), describeError(error), {
+					description: error instanceof DiscordInputError ? error.hint : undefined,
+				});
+			}
+			const outputCount = interactionSettings.routes.outputCount;
+			interactions = createClaim({
+				settings: interactionSettings,
+				testMode: this.getMode() === 'manual',
+				scope: parseFilters(rawFilters, ['guild', 'channel', 'scope'], false),
+				permissions: parseFilters(rawFilters, ['user', 'role'], false),
+				emit: (output, item) => {
+					if (!active) {
+						return;
+					}
+					try {
+						this.emit(outputsWith(output, outputCount, item));
+					} catch (error) {
+						reportFailure(error);
+					}
+				},
+			});
+		}
+
 		const subscriber: Subscriber = {
 			events: new Set([definition.name]),
+			...(interactions ? { interactions } : {}),
 			onEvent: (event, context) => {
 				if (!matchesFilters(context, filters)) {
 					return;

@@ -1,5 +1,6 @@
 import type { IExecuteFunctions, INode } from 'n8n-workflow';
 import { DiscordInputError } from '../../shared/api/errors';
+import { downloadFile as fetchFile } from '../../shared/builders/files';
 import type { BuilderReadContext, LoadedFile } from '../../shared/builders/params';
 import type { RestLike } from '../../shared/connection/client';
 import type {
@@ -8,7 +9,7 @@ import type {
 } from '../../shared/connection/DiscordConnection';
 import { parseCredentials, type ConnectionOptions } from '../../shared/connection/options';
 import { DiscordConnectionRegistry } from '../../shared/connection/registry';
-import { isJsonObject, toJson, type JsonObject } from '../../shared/events/json';
+import { toJson, type JsonObject } from '../../shared/events/json';
 
 export interface OperationContext extends BuilderReadContext {
 	readonly node: INode;
@@ -17,12 +18,6 @@ export interface OperationContext extends BuilderReadContext {
 	withRest<T>(fn: (rest: RestLike) => Promise<T>): Promise<T>;
 	withGateway<T>(fn: (connection: DiscordConnection) => Promise<T> | T): Promise<T>;
 	connectionStatus(): ConnectionSummary;
-}
-
-function contentType(headers: unknown): string | undefined {
-	if (!isJsonObject(headers)) return undefined;
-	const value = headers['content-type'];
-	return typeof value === 'string' ? value.split(';')[0].trim() : undefined;
 }
 
 export async function createOperationContext(
@@ -53,17 +48,7 @@ export async function createOperationContext(
 			const data = await functions.helpers.getBinaryDataBuffer(itemIndex, property);
 			return { data, fileName: binary.fileName, mimeType: binary.mimeType };
 		},
-		downloadFile: async (url): Promise<LoadedFile> => {
-			const response: unknown = await functions.helpers.httpRequest({
-				url,
-				encoding: 'arraybuffer',
-				json: false,
-				returnFullResponse: true,
-			});
-			const body = isJsonObject(response) ? response.body : response;
-			const data = Buffer.isBuffer(body) ? body : Buffer.from(body as ArrayBuffer);
-			return { data, mimeType: isJsonObject(response) ? contentType(response.headers) : undefined };
-		},
+		downloadFile: async (url) => await fetchFile(functions.helpers, url),
 		withRest: async (fn) => await registry.withRest(requireOptions(), fn),
 		withGateway: async (fn) => await registry.withGateway(requireOptions(), fn),
 		connectionStatus: () => registry.statusOf(requireOptions()),
