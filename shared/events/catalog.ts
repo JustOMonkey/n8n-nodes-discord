@@ -67,6 +67,7 @@ const CHANNEL_FILTERS: FilterKey[] = ['guild', 'channel', 'channelType'];
 const GUILD_FILTERS: FilterKey[] = ['guild'];
 const GUILD_CHANNEL_FILTERS: FilterKey[] = ['guild', 'channel'];
 const GUILD_USER_FILTERS: FilterKey[] = ['guild', 'user'];
+const INTERACTION_FILTERS: FilterKey[] = ['guild', 'channel', 'user', 'role', 'scope'];
 
 function event(
 	name: string,
@@ -857,6 +858,31 @@ export const EVENT_CATALOG: readonly EventDefinition[] = [
 		[G.SubscriptionDelete],
 		[],
 		['user'],
+	),
+	// Interactions
+	event(
+		'buttonClick',
+		'Interaction: Button Clicked',
+		'A user clicked a button of a message sent by the bot',
+		[G.InteractionCreate],
+		[],
+		INTERACTION_FILTERS,
+	),
+	event(
+		'selectMenu',
+		'Interaction: Select Menu Used',
+		'A user picked values in a string, user, role, mentionable or channel select menu of the bot',
+		[G.InteractionCreate],
+		[],
+		INTERACTION_FILTERS,
+	),
+	event(
+		'modalSubmit',
+		'Interaction: Modal Submitted',
+		'A user submitted a modal shown by the bot',
+		[G.InteractionCreate],
+		[],
+		INTERACTION_FILTERS,
 	),
 	// Raw
 	event(

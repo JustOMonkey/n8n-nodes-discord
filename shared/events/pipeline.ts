@@ -3,6 +3,7 @@ import { deriveEvents } from './derived';
 import { channelHandlers } from './handlers/channels';
 import { expressionHandlers } from './handlers/expressions';
 import { guildHandlers } from './handlers/guilds';
+import { interactionHandlers } from './handlers/interactions';
 import { payloadOf, type HandlerMap, type PipelineContext } from './handlers/helpers';
 import { memberHandlers } from './handlers/members';
 import { messageHandlers } from './handlers/messages';
@@ -19,6 +20,7 @@ const HANDLERS: HandlerMap = {
 	...voiceHandlers,
 	...expressionHandlers,
 	...miscHandlers,
+	...interactionHandlers,
 };
 
 export const HANDLED_PACKET_TYPES: ReadonlySet<string> = new Set(Object.keys(HANDLERS));

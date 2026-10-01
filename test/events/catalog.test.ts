@@ -8,10 +8,21 @@ import {
 } from '../../shared/events/catalog';
 
 describe('EVENT_CATALOG', () => {
-	it('defines 95 events with unique names and labels', () => {
-		expect(EVENT_CATALOG).toHaveLength(95);
-		expect(new Set(EVENT_CATALOG.map((definition) => definition.name)).size).toBe(95);
-		expect(new Set(EVENT_CATALOG.map((definition) => definition.displayName)).size).toBe(95);
+	it('lists the interaction events without intents', () => {
+		for (const name of ['buttonClick', 'selectMenu', 'modalSubmit']) {
+			expect(getEventDefinition(name)).toMatchObject({
+				packets: ['INTERACTION_CREATE'],
+				intents: [],
+				filters: ['guild', 'channel', 'user', 'role', 'scope'],
+				derived: false,
+			});
+		}
+	});
+
+	it('defines 98 events with unique names and labels', () => {
+		expect(EVENT_CATALOG).toHaveLength(98);
+		expect(new Set(EVENT_CATALOG.map((definition) => definition.name)).size).toBe(98);
+		expect(new Set(EVENT_CATALOG.map((definition) => definition.displayName)).size).toBe(98);
 	});
 
 	it('prefixes every label with its category', () => {
@@ -31,13 +42,7 @@ describe('EVENT_CATALOG', () => {
 
 	it('covers every gateway packet except those handled elsewhere', () => {
 		const covered = new Set<string>(EVENT_CATALOG.flatMap((definition) => definition.packets));
-		const handledElsewhere = new Set([
-			'READY',
-			'RESUMED',
-			'RATE_LIMITED',
-			'CHANNEL_INFO',
-			'INTERACTION_CREATE',
-		]);
+		const handledElsewhere = new Set(['READY', 'RESUMED', 'RATE_LIMITED', 'CHANNEL_INFO']);
 		const missing = Object.values(GatewayDispatchEvents).filter(
 			(packetType) => !covered.has(packetType) && !handledElsewhere.has(packetType),
 		);
