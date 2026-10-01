@@ -18,6 +18,7 @@ import {
 	type InteractionClaim,
 } from '../interactions/router';
 import { InteractionStateStore } from '../interactions/store';
+import { handleWaitInteraction } from '../sendAndWait/clicks';
 import type { SendAndWaitState } from '../sendAndWait/state';
 import {
 	createDiscordJsClient,
@@ -133,7 +134,22 @@ export class DiscordConnection {
 			messageLifetimeMs: options.messageCacheLifetimeSeconds * 1000,
 		});
 		this.pipeline = new EventPipeline(this.store);
-		this.router = new InteractionRouter(this.client.rest, new InteractionStateStore(), this.logger);
+		const interactions = new InteractionStateStore();
+		const waits = deps.waits;
+		this.router = new InteractionRouter(
+			this.client.rest,
+			interactions,
+			this.logger,
+			waits === undefined
+				? undefined
+				: async (interaction, customId) =>
+						await handleWaitInteraction(interaction, customId, {
+							rest: this.client.rest,
+							store: interactions,
+							waits,
+							logger: this.logger,
+						}),
+		);
 		this.presence = options.presence;
 		this.client.onPacket((packet, shardId) => this.handlePacket(packet, shardId));
 		this.client.onReady(() => this.handleReady());
