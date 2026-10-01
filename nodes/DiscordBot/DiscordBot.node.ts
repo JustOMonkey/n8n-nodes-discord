@@ -7,6 +7,7 @@ import {
 } from 'n8n-workflow';
 import { searchChannels, searchGuilds } from './listSearch';
 import { RESOURCES } from './resources';
+import { sendAndWaitOutputs } from './resources/message/sendAndWait/description';
 import { resourceProperties, runOperations } from './router';
 
 export class DiscordBot implements INodeType {
@@ -23,7 +24,7 @@ export class DiscordBot implements INodeType {
 		},
 		usableAsTool: true,
 		inputs: [NodeConnectionTypes.Main],
-		outputs: [NodeConnectionTypes.Main],
+		outputs: `={{(${sendAndWaitOutputs})($parameter)}}`,
 		credentials: [
 			{
 				name: 'discordBotApi',

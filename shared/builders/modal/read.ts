@@ -73,15 +73,20 @@ function parseModalJson(raw: unknown): JsonObject {
 	return parsed;
 }
 
-export function readModal(context: ParameterSource, itemIndex: number): JsonObject {
+export function readModal(
+	context: ParameterSource,
+	itemIndex: number,
+	overrides: { customId?: string } = {},
+): JsonObject {
 	const get = (name: string, fallback: unknown): unknown =>
 		context.getNodeParameter(name, itemIndex, fallback);
 	if (get('modalMode', 'ui') === 'json') {
-		return parseModalJson(get('modalJson', '{}'));
+		const modal = parseModalJson(get('modalJson', '{}'));
+		return overrides.customId === undefined ? modal : { ...modal, custom_id: overrides.customId };
 	}
 	return buildModal({
 		title: text(get('modalTitle', '')) ?? '',
-		customId: text(get('modalCustomId', '')) ?? '',
+		customId: overrides.customId ?? text(get('modalCustomId', '')) ?? '',
 		fields: objects(get('modalFields.field', [])).map(readField),
 	});
 }

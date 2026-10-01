@@ -178,6 +178,20 @@ describe('readModal', () => {
 		});
 	});
 
+	it('lets the caller set the custom ID', () => {
+		const ui = context({
+			modalMode: 'ui',
+			modalTitle: 'Form',
+			'modalFields.field': [{ kind: 'shortText', label: 'Name', customId: 'name', required: true }],
+		});
+		expect(readModal(ui, 0, { customId: 'n8nw:x' })).toMatchObject({ custom_id: 'n8nw:x' });
+		const json = context({
+			modalMode: 'json',
+			modalJson: '{"title":"T","custom_id":"c","components":[]}',
+		});
+		expect(readModal(json, 0, { customId: 'n8nw:y' })).toMatchObject({ custom_id: 'n8nw:y' });
+	});
+
 	it('accepts a JSON modal', () => {
 		expect(
 			readModal(
