@@ -1,4 +1,4 @@
-import type { IDataObject } from 'n8n-workflow';
+import type { IDataObject, JsonObject as N8nJsonObject } from 'n8n-workflow';
 
 /** A payload as received from, or sent to, the Discord API. */
 export type JsonObject = { [key: string]: unknown };
@@ -47,4 +47,9 @@ export function withoutKeys(source: JsonObject, keys: readonly string[]): JsonOb
 		}
 	}
 	return result;
+}
+
+/** Discord error bodies are plain JSON; n8n's error classes want its own JSON type. */
+export function toErrorBody(value: object): N8nJsonObject {
+	return value as unknown as N8nJsonObject;
 }
