@@ -8,6 +8,15 @@ const property = (name: string) => triggerProperties.find((candidate) => candida
 const filterOptions = () => (property('filters')?.options ?? []) as INodeProperties[];
 
 describe('Discord Bot Trigger description', () => {
+	it('labels every event for the triggers list of the nodes panel', () => {
+		const options = (property('event')?.options ?? []) as INodePropertyOptions[];
+		const created = options.find((option) => option.value === 'messageCreate');
+		expect(created?.action).toBe('On message created');
+		for (const option of options) {
+			expect(option.action, String(option.value)).toMatch(/^On [a-z0-9]/);
+		}
+	});
+
 	it('offers every catalog event once, sorted by label', () => {
 		const options = (property('event')?.options ?? []) as INodePropertyOptions[];
 		expect(options.map((option) => option.value).sort()).toEqual(

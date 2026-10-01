@@ -51,6 +51,33 @@ Data follows the [Discord API format](https://discord.com/developers/docs) (snak
 | `guild_id`, `channel_id` | Where the event happened |
 | `raw` | Unmodified gateway packet (option **Include Raw Packet**) |
 
+## Discord Bot (actions)
+
+The **Discord Bot** node appears in the nodes panel together with the trigger, under one
+**Discord Bot** entry with its actions and triggers.
+
+| Resource | Operations |
+|---|---|
+| Message | Send (channel, thread or DM), Reply, Forward, Edit, Delete, Delete Many, Get, Get Many, Search, Crosspost, Pin, Unpin, Get Pins, React, Remove Reaction, Get Reaction Users, Suppress Embeds, Remove Attachments, Start Thread, End Poll, Get Poll Voters, Send Typing, Send Voice Message |
+| Bot | Set Presence, Get Bot User, Update Bot Profile, Get Application, Get Gateway Info, Get Connection Status |
+| Utility | Format Mention, Format Timestamp, Format Text, Escape Markdown, Decode Snowflake, Build / Parse Message Link, Calculate Permissions, Build CDN URL (no credential needed) |
+
+### Building messages
+
+- **Build in the Editor**: content, up to 10 embeds, rows of buttons or select menus, a poll —
+  or, with **Components V2**, a list of layout blocks (Container, Text, Section with a button or
+  thumbnail, Media Gallery, Separator, Buttons, Select, File).
+- **JSON**: paste a raw Discord message payload, e.g. from <https://discord.builders>.
+- **Files**: from binary properties or URLs, referenced in embeds and blocks as
+  `attachment://<file name>`.
+- Discord limits (40 components, 5 rows, 10 embeds, 6000 embed characters…) are checked before
+  sending, with the faulty block named in the error.
+
+Button and select **Custom IDs** are what the Discord Bot Trigger routes on (Phase 2b).
+
+Channels, servers and messages can be picked from a list, typed as IDs, or pasted as Discord links
+(right-click → Copy Message Link).
+
 ## How the connection works
 
 - One gateway session per bot token, shared by every trigger, whatever the credential used.
@@ -65,7 +92,7 @@ Data follows the [Discord API format](https://discord.com/developers/docs) (snak
 
 ## Roadmap
 
-Messages and interactions (buttons, selects, modals, Components V2, Send & Wait), slash commands,
+Interactions (button, select and modal routing in the trigger, Send & Wait), slash commands,
 full REST coverage and voice. See `docs/superpowers/specs/2026-10-01-discord-bot-nodes-design.md`.
 
 ## License
