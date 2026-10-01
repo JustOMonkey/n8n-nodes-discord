@@ -197,6 +197,6 @@ describe('message management operations', () => {
 	it('lists every message operation once', () => {
 		const values = messageResource.operations.map((candidate) => candidate.value);
 		expect(new Set(values).size).toBe(values.length);
-		expect(values).toHaveLength(23);
+		expect(values).toHaveLength(24);
 	});
 });

@@ -16,6 +16,7 @@ import {
 	unpin,
 } from './manage';
 import { get, getMany, search } from './read';
+import { sendAndWait } from './sendAndWait/execute';
 import { deleteMany, edit, forward, remove, reply, send } from './write';
 
 export const messageResource: ResourceDefinition = {
@@ -45,5 +46,6 @@ export const messageResource: ResourceDefinition = {
 		getPollVoters,
 		sendTyping,
 		sendVoiceMessage,
+		sendAndWait,
 	],
 };

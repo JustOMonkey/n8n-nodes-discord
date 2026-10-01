@@ -8,6 +8,7 @@ import type {
 import type { RestLike } from '../../shared/connection/client';
 import type { JsonObject } from '../../shared/events/json';
 import type { InteractionStateStore } from '../../shared/interactions/store';
+import { SendAndWaitState } from '../../shared/sendAndWait/state';
 import { FakeRest } from './fakeRest';
 
 export const TEST_NODE: INode = {
@@ -27,6 +28,8 @@ export interface FakeContextOptions {
 	files?: Record<string, { data: Buffer; fileName?: string; mimeType?: string }>;
 	helpers?: Record<string, unknown>;
 	interactions?: InteractionStateStore;
+	waits?: SendAndWaitState;
+	functions?: Record<string, unknown>;
 }
 
 /** An OperationContext whose parameters come from a map (same values for every item). */
@@ -36,9 +39,15 @@ export function fakeContext(
 ): OperationContext {
 	const rest = options.rest ?? new FakeRest();
 	const items = options.items ?? [{}];
+	const waits =
+		options.waits ??
+		new SendAndWaitState(async () => ({ status: 200, contentType: 'application/json', body: {} }));
 	return {
 		node: TEST_NODE,
-		functions: { helpers: options.helpers ?? {} } as unknown as IExecuteFunctions,
+		functions: {
+			helpers: options.helpers ?? {},
+			...options.functions,
+		} as unknown as IExecuteFunctions,
 		getNodeParameter: (name: string, _itemIndex: number, fallback?: unknown) =>
 			name in parameters ? parameters[name] : fallback,
 		inputJson: (itemIndex: number) => items[itemIndex] ?? {},
@@ -54,5 +63,11 @@ export function fakeContext(
 			await fn((options.connection ?? {}) as DiscordConnection),
 		connectionStatus: () => options.status ?? { state: 'none', subscribers: 0, leases: 0 },
 		interactionStore: () => options.interactions,
+		sendAndWait: {
+			state: waits,
+			hold: vi.fn(async (key: string, until?: Date) => {
+				waits.hold(key, () => undefined, until);
+			}),
+		},
 	};
 }

@@ -11,6 +11,7 @@ import { parseCredentials, type ConnectionOptions } from '../../shared/connectio
 import { DiscordConnectionRegistry } from '../../shared/connection/registry';
 import { toJson, type JsonObject } from '../../shared/events/json';
 import type { InteractionStateStore } from '../../shared/interactions/store';
+import type { SendAndWaitState } from '../../shared/sendAndWait/state';
 
 export interface OperationContext extends BuilderReadContext {
 	readonly node: INode;
@@ -21,6 +22,11 @@ export interface OperationContext extends BuilderReadContext {
 	connectionStatus(): ConnectionSummary;
 	/** Interactions received by the bot connection of this credential (ACK state). */
 	interactionStore(): InteractionStateStore | undefined;
+	/** Send and Wait: process-wide state and the gateway hold keeping the bot online meanwhile. */
+	readonly sendAndWait: {
+		readonly state: SendAndWaitState;
+		hold(key: string, until?: Date): Promise<void>;
+	};
 }
 
 export async function createOperationContext(
@@ -56,5 +62,9 @@ export async function createOperationContext(
 		withGateway: async (fn) => await registry.withGateway(requireOptions(), fn),
 		connectionStatus: () => registry.statusOf(requireOptions()),
 		interactionStore: () => registry.interactionStore(requireOptions()),
+		sendAndWait: {
+			state: registry.waits,
+			hold: async (key, until) => await registry.holdGateway(requireOptions(), key, until),
+		},
 	};
 }
