@@ -6,6 +6,7 @@ import {
 	type ConnectionLogger,
 	type Subscriber,
 } from './DiscordConnection';
+import type { InteractionStateStore } from '../interactions/store';
 import type { RestLike } from './client';
 import { DiscordConnectionError } from './errors';
 import { connectionKey, optionsFingerprint, type ConnectionOptions } from './options';
@@ -91,6 +92,12 @@ export class DiscordConnectionRegistry {
 		return connection?.isUsable()
 			? connection.describe()
 			: { state: 'none', subscribers: 0, leases: 0 };
+	}
+
+	/** Interactions received on the connection of this token, without opening one. */
+	interactionStore(options: ConnectionOptions): InteractionStateStore | undefined {
+		const connection = this.connections.get(connectionKey(options.token));
+		return connection?.isUsable() ? connection.interactions : undefined;
 	}
 
 	async closeAll(): Promise<void> {

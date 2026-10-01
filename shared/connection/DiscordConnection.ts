@@ -11,6 +11,13 @@ import { objects, toJson, type JsonObject } from '../events/json';
 import { EventPipeline } from '../events/pipeline';
 import { EntityStore } from '../events/store';
 import type { NormalizedEvent } from '../events/types';
+import { isInteractionEvent } from '../interactions/payload';
+import {
+	InteractionRouter,
+	type ClaimCandidate,
+	type InteractionClaim,
+} from '../interactions/router';
+import { InteractionStateStore } from '../interactions/store';
 import {
 	createDiscordJsClient,
 	type GatewayClient,
@@ -46,6 +53,8 @@ export interface Subscriber {
 	readonly events: ReadonlySet<string>;
 	onEvent(event: NormalizedEvent, context: FilterContext): void;
 	onFatalError(error: DiscordConnectionError): void;
+	/** Set by triggers listening to interaction events: interactions go to one owner only. */
+	readonly interactions?: InteractionClaim;
 }
 
 export interface ConnectionTimings {
@@ -81,6 +90,8 @@ export class DiscordConnection {
 	private readonly store: EntityStore;
 
 	private readonly pipeline: EventPipeline;
+
+	private readonly router: InteractionRouter;
 
 	private readonly timings: ConnectionTimings;
 
@@ -120,6 +131,7 @@ export class DiscordConnection {
 			messageLifetimeMs: options.messageCacheLifetimeSeconds * 1000,
 		});
 		this.pipeline = new EventPipeline(this.store);
+		this.router = new InteractionRouter(this.client.rest, new InteractionStateStore(), this.logger);
 		this.presence = options.presence;
 		this.client.onPacket((packet, shardId) => this.handlePacket(packet, shardId));
 		this.client.onReady(() => this.handleReady());
@@ -128,6 +140,11 @@ export class DiscordConnection {
 
 	get rest(): REST {
 		return this.client.rest;
+	}
+
+	/** Interactions received by this connection (ACK state, tokens) for the Interaction actions. */
+	get interactions(): InteractionStateStore {
+		return this.router.store;
 	}
 
 	getState(): ConnectionState {
@@ -226,6 +243,7 @@ export class DiscordConnection {
 		}
 		this.state = 'destroyed';
 		this.cancelClose();
+		this.router.dispose();
 		this.settleReady?.(
 			new DiscordConnectionError(
 				'The Discord connection was closed',
@@ -464,10 +482,12 @@ export class DiscordConnection {
 	}
 
 	private dispatch(event: NormalizedEvent): void {
-		const interested = [...this.subscribers.values()]
-			.filter(({ subscriber, active }) => active && subscriber.events.has(event.name))
-			.map(({ subscriber }) => subscriber);
-		if (interested.length === 0) {
+		const interested = [...this.subscribers.entries()].filter(
+			([, { subscriber, active }]) => active && subscriber.events.has(event.name),
+		);
+		const isInteraction = isInteractionEvent(event.name);
+		// Interactions are routed even without trigger: Send and Wait clicks have none.
+		if (interested.length === 0 && !isInteraction) {
 			return;
 		}
 		let context: FilterContext;
@@ -480,7 +500,22 @@ export class DiscordConnection {
 			});
 			return;
 		}
-		for (const subscriber of interested) {
+		if (isInteraction) {
+			// One owner per interaction: two workflows must never acknowledge the same one.
+			const candidates: ClaimCandidate[] = [];
+			for (const [id, { subscriber }] of interested) {
+				if (subscriber.interactions) {
+					candidates.push({ id, claim: subscriber.interactions });
+				}
+			}
+			void this.router.route(event, context, candidates).catch((error: unknown) => {
+				this.logger.error('Failed to route a Discord interaction', {
+					error: describeError(error),
+				});
+			});
+			return;
+		}
+		for (const [, { subscriber }] of interested) {
 			try {
 				subscriber.onEvent(event, context);
 			} catch (error) {
