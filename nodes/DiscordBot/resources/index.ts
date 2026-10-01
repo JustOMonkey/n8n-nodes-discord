@@ -1,11 +1,13 @@
 import type { ResourceDefinition } from '../types';
 import { botResource } from './bot';
+import { interactionResource } from './interaction';
 import { messageResource } from './message';
 import { utilityResource } from './utility';
 
 /** Every resource of the Discord Bot node, in display order. */
 export const RESOURCES: readonly ResourceDefinition[] = [
 	botResource,
+	interactionResource,
 	messageResource,
 	utilityResource,
 ];

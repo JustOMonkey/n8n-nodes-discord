@@ -7,6 +7,7 @@ import type {
 } from '../../shared/connection/DiscordConnection';
 import type { RestLike } from '../../shared/connection/client';
 import type { JsonObject } from '../../shared/events/json';
+import type { InteractionStateStore } from '../../shared/interactions/store';
 import { FakeRest } from './fakeRest';
 
 export const TEST_NODE: INode = {
@@ -25,6 +26,7 @@ export interface FakeContextOptions {
 	connection?: Partial<DiscordConnection>;
 	files?: Record<string, { data: Buffer; fileName?: string; mimeType?: string }>;
 	helpers?: Record<string, unknown>;
+	interactions?: InteractionStateStore;
 }
 
 /** An OperationContext whose parameters come from a map (same values for every item). */
@@ -51,5 +53,6 @@ export function fakeContext(
 		withGateway: async <T>(fn: (connection: DiscordConnection) => Promise<T> | T) =>
 			await fn((options.connection ?? {}) as DiscordConnection),
 		connectionStatus: () => options.status ?? { state: 'none', subscribers: 0, leases: 0 },
+		interactionStore: () => options.interactions,
 	};
 }

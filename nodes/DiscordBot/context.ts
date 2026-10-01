@@ -10,6 +10,7 @@ import type {
 import { parseCredentials, type ConnectionOptions } from '../../shared/connection/options';
 import { DiscordConnectionRegistry } from '../../shared/connection/registry';
 import { toJson, type JsonObject } from '../../shared/events/json';
+import type { InteractionStateStore } from '../../shared/interactions/store';
 
 export interface OperationContext extends BuilderReadContext {
 	readonly node: INode;
@@ -18,6 +19,8 @@ export interface OperationContext extends BuilderReadContext {
 	withRest<T>(fn: (rest: RestLike) => Promise<T>): Promise<T>;
 	withGateway<T>(fn: (connection: DiscordConnection) => Promise<T> | T): Promise<T>;
 	connectionStatus(): ConnectionSummary;
+	/** Interactions received by the bot connection of this credential (ACK state). */
+	interactionStore(): InteractionStateStore | undefined;
 }
 
 export async function createOperationContext(
@@ -52,5 +55,6 @@ export async function createOperationContext(
 		withRest: async (fn) => await registry.withRest(requireOptions(), fn),
 		withGateway: async (fn) => await registry.withGateway(requireOptions(), fn),
 		connectionStatus: () => registry.statusOf(requireOptions()),
+		interactionStore: () => registry.interactionStore(requireOptions()),
 	};
 }
