@@ -43,7 +43,7 @@ export function buttonFields(prefix = ''): INodeProperties[] {
 			name: name('emoji'),
 			type: 'string',
 			default: '',
-			description: 'Unicode emoji or custom emoji as <:name:ID>',
+			description: 'Unicode emoji or custom emoji as &lt;:name:ID&gt;',
 		},
 		{
 			displayName: 'Custom ID',
@@ -183,7 +183,7 @@ const EMBED_FIELDS: INodeProperties[] = [
 		name: 'imageUrl',
 		type: 'string',
 		default: '',
-		description: 'URL or attachment://<file name> of a file sent with the message',
+		description: 'URL or attachment://&lt;file name&gt; of a file sent with the message',
 	},
 	{ displayName: 'Thumbnail URL', name: 'thumbnailUrl', type: 'string', default: '' },
 	{
@@ -356,7 +356,7 @@ const BLOCK_FIELDS: INodeProperties[] = [
 								name: 'url',
 								type: 'string',
 								default: '',
-								description: 'URL or attachment://<file name>',
+								description: 'URL or attachment://&lt;file name&gt;',
 							},
 							{ displayName: 'Description', name: 'description', type: 'string', default: '' },
 							{
@@ -416,7 +416,7 @@ const BLOCK_FIELDS: INodeProperties[] = [
 				name: 'fileUrl',
 				type: 'string',
 				default: 'attachment://',
-				description: 'attachment://<file name> of a file in Files',
+				description: 'attachment://&lt;file name&gt; of a file in Files',
 			},
 			{
 				displayName: 'Spoiler',
@@ -695,7 +695,7 @@ export function messageProperties(show: NonNullable<IDisplayOptions['show']>): I
 								type: 'string',
 								default: '',
 								description:
-									'Name used for attachment://<file name>; defaults to the original name',
+									'Name used for attachment://&lt;file name&gt;; defaults to the original name',
 							},
 							{
 								displayName: 'Description',

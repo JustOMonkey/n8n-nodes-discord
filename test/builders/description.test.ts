@@ -59,4 +59,19 @@ describe('messageProperties', () => {
 			'text',
 		]);
 	});
+
+	it('encodes angle brackets in descriptions, which n8n renders as HTML', () => {
+		const descriptions: string[] = [];
+		const collect = (value: unknown): void => {
+			if (Array.isArray(value)) value.forEach(collect);
+			else if (typeof value === 'object' && value !== null) {
+				for (const [key, entry] of Object.entries(value)) {
+					if (key === 'description' && typeof entry === 'string') descriptions.push(entry);
+					else collect(entry);
+				}
+			}
+		};
+		collect(properties);
+		expect(descriptions.filter((text) => /[<>]/.test(text))).toEqual([]);
+	});
 });
