@@ -36,11 +36,17 @@ function numericEnumOptions(enumObject: object): INodePropertyOptions[] {
 	return options.sort((a, b) => a.name.localeCompare(b.name));
 }
 
+/** "Message: Created" → "On message created", shown in the triggers list of the nodes panel. */
+function actionLabel(displayName: string): string {
+	return `On ${displayName.replace(':', '').toLowerCase()}`;
+}
+
 const EVENT_OPTIONS: INodePropertyOptions[] = [...EVENT_CATALOG]
 	.sort((a, b) => a.displayName.localeCompare(b.displayName))
 	.map((definition) => ({
 		name: definition.displayName,
 		value: definition.name,
+		action: actionLabel(definition.displayName),
 		description: definition.description,
 	}));
 

@@ -12,6 +12,9 @@ import {
 import { computeIntents } from './intents';
 import type { ConnectionOptions } from './options';
 
+/** The REST methods operations use; a fake can stand in for it in tests. */
+export type RestLike = Pick<REST, 'get' | 'post' | 'put' | 'patch' | 'delete'>;
+
 export type ConnectionStatus =
 	| 'ready'
 	| 'resumed'

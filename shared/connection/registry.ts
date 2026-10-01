@@ -1,11 +1,12 @@
-import type { REST } from 'discord.js';
 import { LoggerProxy } from 'n8n-workflow';
 import {
 	DiscordConnection,
 	type ConnectionDeps,
+	type ConnectionSummary,
 	type ConnectionLogger,
 	type Subscriber,
 } from './DiscordConnection';
+import type { RestLike } from './client';
 import { DiscordConnectionError } from './errors';
 import { connectionKey, optionsFingerprint, type ConnectionOptions } from './options';
 
@@ -66,10 +67,30 @@ export class DiscordConnectionRegistry {
 		return await this.obtain(options).acquireLease();
 	}
 
-	getRest(options: ConnectionOptions): REST {
+	async withRest<T>(options: ConnectionOptions, fn: (rest: RestLike) => Promise<T>): Promise<T> {
+		return await this.obtain(options).withRest(fn);
+	}
+
+	/** Connects the gateway if needed for `fn` (presence, member requests), then releases it. */
+	async withGateway<T>(
+		options: ConnectionOptions,
+		fn: (connection: DiscordConnection) => Promise<T> | T,
+	): Promise<T> {
 		const connection = this.obtain(options);
-		connection.touch();
-		return connection.rest;
+		const release = await connection.acquireLease();
+		try {
+			return await fn(connection);
+		} finally {
+			release();
+		}
+	}
+
+	/** State of the connection of this token, without opening one. */
+	statusOf(options: ConnectionOptions): ConnectionSummary {
+		const connection = this.connections.get(connectionKey(options.token));
+		return connection?.isUsable()
+			? connection.describe()
+			: { state: 'none', subscribers: 0, leases: 0 };
 	}
 
 	async closeAll(): Promise<void> {

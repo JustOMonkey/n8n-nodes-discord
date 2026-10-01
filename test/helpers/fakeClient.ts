@@ -13,7 +13,7 @@ interface MemberRequest {
 
 /** Drives a DiscordConnection without any network access. */
 export class FakeGatewayClient implements GatewayClient {
-	readonly rest = new REST();
+	constructor(readonly rest: REST = new REST()) {}
 
 	loginCalls = 0;
 

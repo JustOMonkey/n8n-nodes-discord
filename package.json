@@ -42,6 +42,7 @@
 			"dist/credentials/DiscordBotApi.credentials.js"
 		],
 		"nodes": [
+			"dist/nodes/DiscordBot/DiscordBot.node.js",
 			"dist/nodes/DiscordBotTrigger/DiscordBotTrigger.node.js"
 		]
 	},
