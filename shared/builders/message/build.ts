@@ -1,6 +1,7 @@
 import type { RawFile } from 'discord.js';
 import { parseEmoji } from '../../api/resolvers';
 import { isJsonObject, toJson, type JsonObject } from '../../events/json';
+import { buildBlocks, FLAG_IS_COMPONENTS_V2 } from './blocks';
 import { buildRow } from './components';
 import { buildEmbed, embedLength } from './embeds';
 import { MessageBuildError } from './errors';
@@ -145,7 +146,9 @@ export function buildMessage(input: MessageInput): BuiltMessage {
 			Object.assign(body, toJson(input.payload));
 			break;
 		case 'componentsV2':
-			throw new MessageBuildError('Message', 'Components V2 is not available yet');
+			body.components = buildBlocks(input.blocks);
+			body.flags = FLAG_IS_COMPONENTS_V2;
+			break;
 	}
 	applyOptions(body, input.options);
 	const files = attachFiles(body, input.files);
