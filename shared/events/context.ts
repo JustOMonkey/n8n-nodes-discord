@@ -55,6 +55,8 @@ const CHANGED_ROLE_EVENTS = new Set(['memberRoleAdded', 'memberRoleRemoved']);
 /** Message types written by users: Default, Reply, ChatInputCommand, ContextMenuCommand. */
 const USER_MESSAGE_TYPES = new Set([0, 19, 20, 23]);
 const MAX_CHANNEL_DEPTH = 3;
+/** Events whose user is always the bot itself; they describe the bot, they are not caused by it. */
+const ABOUT_THE_BOT_EVENTS = new Set(['threadMemberUpdate']);
 
 function findUser(data: JsonObject): JsonObject | undefined {
 	return (
@@ -118,7 +120,9 @@ function channelTypeOf(
 export function buildContext(event: NormalizedEvent, store: EntityStore): FilterContext {
 	const data = event.data;
 	const user = findUser(data);
-	const userId = getString(data, 'user_id') ?? getString(user, 'id');
+	const userId = ABOUT_THE_BOT_EVENTS.has(event.name)
+		? undefined
+		: (getString(data, 'user_id') ?? getString(user, 'id'));
 	const guildId = GUILD_ENTITY_EVENTS.has(event.name)
 		? getString(data, 'id')
 		: getString(data, 'guild_id');

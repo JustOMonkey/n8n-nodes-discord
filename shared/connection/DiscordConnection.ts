@@ -1,7 +1,13 @@
-import type { GatewayDispatchPayload, PresenceData, REST } from 'discord.js';
+import {
+	GatewayDispatchEvents,
+	type GatewayDispatchPayload,
+	type PresenceData,
+	type REST,
+} from 'discord.js';
 import { LoggerProxy } from 'n8n-workflow';
 import { buildContext, type FilterContext } from '../events/context';
-import type { JsonObject } from '../events/json';
+import { hydrationNonce } from '../events/handlers/members';
+import { objects, toJson, type JsonObject } from '../events/json';
 import { EventPipeline } from '../events/pipeline';
 import { EntityStore } from '../events/store';
 import type { NormalizedEvent } from '../events/types';
@@ -73,7 +79,8 @@ export class DiscordConnection {
 
 	private readonly logger: ConnectionLogger;
 
-	private readonly subscribers = new Map<number, Subscriber>();
+	/** Inactive until their subscribe() resolved, so no event reaches a trigger still activating. */
+	private readonly subscribers = new Map<number, { subscriber: Subscriber; active: boolean }>();
 
 	private nextSubscriberId = 1;
 
@@ -105,7 +112,7 @@ export class DiscordConnection {
 		});
 		this.pipeline = new EventPipeline(this.store);
 		this.presence = options.presence;
-		this.client.onPacket((packet) => this.handlePacket(packet));
+		this.client.onPacket((packet, shardId) => this.handlePacket(packet, shardId));
 		this.client.onReady(() => this.handleReady());
 		this.client.onStatus((change) => this.handleStatus(change));
 	}
@@ -125,7 +132,8 @@ export class DiscordConnection {
 	async subscribe(subscriber: Subscriber): Promise<() => void> {
 		const id = this.nextSubscriberId;
 		this.nextSubscriberId += 1;
-		this.subscribers.set(id, subscriber);
+		const entry = { subscriber, active: false };
+		this.subscribers.set(id, entry);
 		this.cancelClose();
 		const outcome = await settle(this.ensureReady());
 		if (!outcome.ok) {
@@ -133,12 +141,12 @@ export class DiscordConnection {
 			this.scheduleClose(this.timings.graceMs);
 			throw outcome.error;
 		}
-		let active = true;
+		entry.active = true;
 		return () => {
-			if (!active) {
+			if (!entry.active) {
 				return;
 			}
-			active = false;
+			entry.active = false;
 			this.subscribers.delete(id);
 			this.scheduleClose(this.timings.graceMs);
 		};
@@ -308,6 +316,13 @@ export class DiscordConnection {
 		this.dispatchStatus(change);
 	}
 
+	/** Ends this connection on purpose (e.g. new credential settings); triggers are told to reactivate. */
+	retire(error: DiscordConnectionError): void {
+		if (this.isUsable()) {
+			this.handleFatal(error);
+		}
+	}
+
 	private handleFatal(error: DiscordConnectionError): void {
 		if (this.settleReady) {
 			// Still activating: the subscribe() calls in flight fail with this error.
@@ -315,7 +330,10 @@ export class DiscordConnection {
 			return;
 		}
 		this.fail(error);
-		for (const subscriber of this.subscribers.values()) {
+		for (const { subscriber, active } of this.subscribers.values()) {
+			if (!active) {
+				continue;
+			}
 			try {
 				subscriber.onFatalError(error);
 			} catch (callbackError) {
@@ -357,7 +375,7 @@ export class DiscordConnection {
 		);
 	}
 
-	private handlePacket(packet: GatewayDispatchPayload): void {
+	private handlePacket(packet: GatewayDispatchPayload, shardId: number): void {
 		let events: NormalizedEvent[];
 		try {
 			events = this.pipeline.ingest(packet);
@@ -371,6 +389,38 @@ export class DiscordConnection {
 		for (const event of events) {
 			this.dispatch(event);
 		}
+		this.hydrateMembers(packet, shardId);
+	}
+
+	/**
+	 * Without the Presence intent, GUILD_CREATE only lists the bot and voice users, so the first
+	 * update of any other member would have no previous state. Ask for the full member list;
+	 * the answers only feed the store (see hydrationNonce).
+	 */
+	private hydrateMembers(packet: GatewayDispatchPayload, shardId: number): void {
+		if (
+			packet.t !== GatewayDispatchEvents.GuildCreate ||
+			!this.options.privilegedIntents.guildMembers
+		) {
+			return;
+		}
+		const guild = toJson(packet.d);
+		const memberCount = guild.member_count;
+		if (
+			guild.unavailable === true ||
+			typeof memberCount !== 'number' ||
+			objects(guild.members).length >= memberCount
+		) {
+			return;
+		}
+		try {
+			this.client.requestGuildMembers(shardId, packet.d.id, hydrationNonce(packet.d.id));
+		} catch (error) {
+			this.logger.warn('Could not request the members of a Discord server', {
+				guildId: packet.d.id,
+				error: describeError(error),
+			});
+		}
 	}
 
 	private dispatchStatus(change: StatusChange): void {
@@ -382,9 +432,9 @@ export class DiscordConnection {
 	}
 
 	private dispatch(event: NormalizedEvent): void {
-		const interested = [...this.subscribers.values()].filter((subscriber) =>
-			subscriber.events.has(event.name),
-		);
+		const interested = [...this.subscribers.values()]
+			.filter(({ subscriber, active }) => active && subscriber.events.has(event.name))
+			.map(({ subscriber }) => subscriber);
 		if (interested.length === 0) {
 			return;
 		}

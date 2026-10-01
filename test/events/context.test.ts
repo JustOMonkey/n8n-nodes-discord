@@ -189,3 +189,18 @@ describe('buildContext', () => {
 		).toBe('reconnecting');
 	});
 });
+
+describe('buildContext: events about the bot itself', () => {
+	it('does not treat the bot thread membership update as caused by the bot', () => {
+		const context = buildContext(
+			event(
+				'threadMemberUpdate',
+				{ id: 't1', guild_id: 'g1', user_id: 'bot', join_timestamp: 'x' },
+				'THREAD_MEMBER_UPDATE',
+			),
+			storeWithChannels(),
+		);
+		expect(context.isSelf).toBe(false);
+		expect(context.channelIds).toEqual(['t1', 'c1', 'cat1']);
+	});
+});

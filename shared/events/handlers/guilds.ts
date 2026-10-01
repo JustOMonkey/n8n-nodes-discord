@@ -5,13 +5,13 @@ import { created, passThrough, removed, updated, type HandlerMap } from './helpe
 
 export const guildHandlers: HandlerMap = {
 	[GatewayDispatchEvents.Ready]: (packet, { store, guilds }) => {
-		// A new session starts from scratch: the following GUILD_CREATE packets reload everything.
-		store.reset();
+		// Each shard sends its own READY listing only its guilds: reload those, keep the other
+		// shards' state. The following GUILD_CREATE packets are a load, not the bot joining.
 		store.selfUserId = packet.d.user.id;
 		store.selfUser = toJson(packet.d.user);
-		guilds.startup.clear();
-		guilds.outage.clear();
 		for (const guild of packet.d.guilds) {
+			store.purgeGuild(guild.id);
+			guilds.outage.delete(guild.id);
 			guilds.startup.add(guild.id);
 		}
 		return [];

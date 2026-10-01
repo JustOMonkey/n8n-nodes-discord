@@ -28,7 +28,7 @@ function isStaleRegistry(value: unknown): value is StaleRegistry {
 export class DiscordConnectionRegistry {
 	private readonly connections = new Map<string, DiscordConnection>();
 
-	private readonly warnedKeys = new Set<string>();
+	private readonly warnedConnections = new WeakSet<DiscordConnection>();
 
 	private readonly logger: ConnectionLogger;
 
@@ -89,8 +89,29 @@ export class DiscordConnectionRegistry {
 		const key = connectionKey(options.token);
 		const existing = this.connections.get(key);
 		if (existing?.isUsable()) {
-			this.warnOnMismatch(key, existing.options, options);
-			return existing;
+			if (optionsFingerprint(existing.options) === optionsFingerprint(options)) {
+				return existing;
+			}
+			if (
+				options.credentialId === undefined ||
+				options.credentialId !== existing.options.credentialId
+			) {
+				this.warnOnMismatch(existing);
+				return existing;
+			}
+			// The credential was edited: reconnect with the new settings (one IDENTIFY); triggers still
+			// on the old session are told to reactivate and land on the new one.
+			this.connections.delete(key);
+			this.logger.info(
+				'The Discord credential settings changed; reconnecting with the new settings',
+			);
+			existing.retire(
+				new DiscordConnectionError(
+					'The Discord credential settings changed',
+					'settings-changed',
+					'n8n reactivates the workflow automatically with the new settings.',
+				),
+			);
 		}
 		const connection = new DiscordConnection(
 			options,
@@ -105,17 +126,14 @@ export class DiscordConnectionRegistry {
 		return connection;
 	}
 
-	private warnOnMismatch(
-		key: string,
-		current: ConnectionOptions,
-		requested: ConnectionOptions,
-	): void {
-		if (this.warnedKeys.has(key) || optionsFingerprint(current) === optionsFingerprint(requested)) {
+	/** Warns once per connection: a replaced connection may disagree with another credential again. */
+	private warnOnMismatch(connection: DiscordConnection): void {
+		if (this.warnedConnections.has(connection)) {
 			return;
 		}
-		this.warnedKeys.add(key);
+		this.warnedConnections.add(connection);
 		this.logger.warn(
-			'Two Discord credentials use the same bot token with different settings; the connection keeps the settings of the first one',
+			'Two Discord credentials use the same bot token with different settings; the connection keeps the settings of the one activated first',
 		);
 	}
 }

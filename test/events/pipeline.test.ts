@@ -317,3 +317,26 @@ describe('EventPipeline: channels and threads', () => {
 		).toEqual(['webhooksUpdate', 'raw']);
 	});
 });
+
+describe('EventPipeline: one READY per shard', () => {
+	it('keeps the guilds of other shards when another shard becomes ready', () => {
+		const { pipeline, store } = setup();
+		pipeline.ingest(readyPacket(['g0a', 'g0b']));
+		pipeline.ingest(guildCreatePacket('g0a'));
+		pipeline.ingest(readyPacket(['g1a']));
+		expect(names(pipeline.ingest(guildCreatePacket('g0b')))).toEqual(['raw']);
+		expect(names(pipeline.ingest(guildCreatePacket('g1a')))).toEqual(['raw']);
+		expect(store.guilds.has('g0a')).toBe(true);
+	});
+
+	it('reloads the guilds of a shard that identifies again without reporting them as new', () => {
+		const { pipeline, store } = started(['g1']);
+		pipeline.ingest(
+			packet('MESSAGE_CREATE', { id: 'm1', channel_id: 'c1', guild_id: 'g1', content: 'x' }),
+		);
+		pipeline.ingest(readyPacket(['g1']));
+		expect(store.guilds.has('g1')).toBe(false);
+		expect(names(pipeline.ingest(guildCreatePacket('g1')))).toEqual(['raw']);
+		expect(store.selfUserId).toBe('bot');
+	});
+});

@@ -5,6 +5,12 @@ import type {
 	StatusChange,
 } from '../../shared/connection/client';
 
+interface MemberRequest {
+	shardId: number;
+	guildId: string;
+	nonce: string;
+}
+
 /** Drives a DiscordConnection without any network access. */
 export class FakeGatewayClient implements GatewayClient {
 	readonly rest = new REST();
@@ -15,11 +21,13 @@ export class FakeGatewayClient implements GatewayClient {
 
 	readonly presences: PresenceData[] = [];
 
+	readonly memberRequests: MemberRequest[] = [];
+
 	sessionStartLimit: SessionStartLimit = { remaining: 1000, total: 1000, resetAfterMs: 0 };
 
 	loginBehaviour: () => Promise<void> = async () => undefined;
 
-	private packetListener: ((packet: GatewayDispatchPayload) => void) | undefined;
+	private packetListener: ((packet: GatewayDispatchPayload, shardId: number) => void) | undefined;
 
 	private readyListener: (() => void) | undefined;
 
@@ -38,11 +46,15 @@ export class FakeGatewayClient implements GatewayClient {
 		this.presences.push(presence);
 	}
 
+	requestGuildMembers(shardId: number, guildId: string, nonce: string): void {
+		this.memberRequests.push({ shardId, guildId, nonce });
+	}
+
 	async fetchSessionStartLimit(): Promise<SessionStartLimit> {
 		return this.sessionStartLimit;
 	}
 
-	onPacket(listener: (packet: GatewayDispatchPayload) => void): void {
+	onPacket(listener: (packet: GatewayDispatchPayload, shardId: number) => void): void {
 		this.packetListener = listener;
 	}
 
@@ -54,8 +66,8 @@ export class FakeGatewayClient implements GatewayClient {
 		this.statusListener = listener;
 	}
 
-	emitPacket(packet: GatewayDispatchPayload): void {
-		this.packetListener?.(packet);
+	emitPacket(packet: GatewayDispatchPayload, shardId = 0): void {
+		this.packetListener?.(packet, shardId);
 	}
 
 	emitReady(): void {

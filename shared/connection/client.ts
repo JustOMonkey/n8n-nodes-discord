@@ -1,6 +1,7 @@
 import {
 	Client,
 	Events,
+	GatewayOpcodes,
 	Options,
 	Routes,
 	type GatewayDispatchPayload,
@@ -39,8 +40,10 @@ export interface GatewayClient {
 	login(token: string): Promise<void>;
 	destroy(): Promise<void>;
 	setPresence(presence: PresenceData): void;
+	/** Sends a Request Guild Members (op 8) for every member of the guild on that shard. */
+	requestGuildMembers(shardId: number, guildId: string, nonce: string): void;
 	fetchSessionStartLimit(): Promise<SessionStartLimit>;
-	onPacket(listener: (packet: GatewayDispatchPayload) => void): void;
+	onPacket(listener: (packet: GatewayDispatchPayload, shardId: number) => void): void;
 	onReady(listener: () => void): void;
 	onStatus(listener: (change: StatusChange) => void): void;
 }
@@ -84,14 +87,23 @@ class DiscordJsGatewayClient implements GatewayClient {
 		this.client.user?.setPresence(presence);
 	}
 
+	requestGuildMembers(shardId: number, guildId: string, nonce: string): void {
+		this.client.ws.shards.get(shardId)?.send({
+			op: GatewayOpcodes.RequestGuildMembers,
+			d: { guild_id: guildId, query: '', limit: 0, nonce },
+		});
+	}
+
 	async fetchSessionStartLimit(): Promise<SessionStartLimit> {
 		const result = (await this.client.rest.get(Routes.gatewayBot())) as RESTGetAPIGatewayBotResult;
 		const limit = result.session_start_limit;
 		return { remaining: limit.remaining, total: limit.total, resetAfterMs: limit.reset_after };
 	}
 
-	onPacket(listener: (packet: GatewayDispatchPayload) => void): void {
-		this.client.on(Events.Raw, (packet: GatewayDispatchPayload) => listener(packet));
+	onPacket(listener: (packet: GatewayDispatchPayload, shardId: number) => void): void {
+		this.client.on(Events.Raw, (packet: GatewayDispatchPayload, shardId: number) =>
+			listener(packet, shardId),
+		);
 	}
 
 	onReady(listener: () => void): void {

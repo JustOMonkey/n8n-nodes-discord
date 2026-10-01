@@ -58,6 +58,10 @@ Data follows the [Discord API format](https://discord.com/developers/docs) (snak
   one stops (saving a workflow does not reconnect it).
 - Activate a workflow with **Bot: Connection Status Changed** to keep the bot online and be notified
   of reconnections and errors.
+- Editing the credential (intents, status, cache) reconnects the bot with the new settings; the other
+  active workflows using that credential are reactivated automatically by n8n.
+- With the Server Members intent, the bot loads every member of each server after connecting, so
+  member events (role added, timeout, nickname…) include the previous state from the first change.
 
 ## Roadmap
 

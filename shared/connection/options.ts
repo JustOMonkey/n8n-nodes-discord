@@ -10,6 +10,8 @@ export interface PrivilegedIntents {
 
 export interface ConnectionOptions {
 	token: string;
+	/** n8n credential the options come from; tells an edited credential from a second one. */
+	credentialId?: string;
 	privilegedIntents: PrivilegedIntents;
 	presence: PresenceData;
 	messageCacheSize: number;
@@ -62,9 +64,13 @@ function readPresence(raw: ICredentialDataDecryptedObject): PresenceData {
 	return { ...presence, activities: [{ name: text, type }] };
 }
 
-export function parseCredentials(raw: ICredentialDataDecryptedObject): ConnectionOptions {
+export function parseCredentials(
+	raw: ICredentialDataDecryptedObject,
+	credentialId?: string,
+): ConnectionOptions {
 	return {
 		token: readString(raw, 'botToken'),
+		credentialId,
 		privilegedIntents: {
 			guildMembers: raw.intentGuildMembers === true,
 			guildPresences: raw.intentGuildPresences === true,

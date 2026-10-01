@@ -3,6 +3,17 @@ import { getObject, getString, objects, toJson } from '../json';
 import { scopedKey } from '../store';
 import { created, removed, updated, type HandlerMap } from './helpers';
 
+const HYDRATION_NONCE_PREFIX = 'n8n-hydrate-';
+
+/**
+ * Nonce of the member requests the connection sends after GUILD_CREATE: without the Presence
+ * intent Discord only lists the bot and voice users there, so the other members are requested
+ * to give their first update a previous state. Fits Discord's 32-character nonce limit.
+ */
+export function hydrationNonce(guildId: string): string {
+	return `${HYDRATION_NONCE_PREFIX}${guildId}`;
+}
+
 export const memberHandlers: HandlerMap = {
 	[GatewayDispatchEvents.GuildMemberAdd]: (packet, { store }) => {
 		const member = toJson(packet.d);
@@ -34,6 +45,10 @@ export const memberHandlers: HandlerMap = {
 					guild_id: packet.d.guild_id,
 				});
 			}
+		}
+		// Chunks answering our own hydration requests only feed the store.
+		if (packet.d.nonce?.startsWith(HYDRATION_NONCE_PREFIX)) {
+			return [];
 		}
 		return [created('guildMembersChunk', packet, packet.d)];
 	},

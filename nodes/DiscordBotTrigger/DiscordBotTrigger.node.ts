@@ -45,7 +45,10 @@ export class DiscordBotTrigger implements INodeType {
 		if (definition === undefined) {
 			throw new NodeOperationError(this.getNode(), `Unknown Discord event "${eventName}"`);
 		}
-		const options = parseCredentials(await this.getCredentials('discordBotApi'));
+		const options = parseCredentials(
+			await this.getCredentials('discordBotApi'),
+			this.getNode().credentials?.discordBotApi?.id ?? undefined,
+		);
 		const settings = this.getNodeParameter('options', {}) as IDataObject;
 		const rawFilters = this.getNodeParameter('filters', {}) as IDataObject;
 
@@ -67,17 +70,27 @@ export class DiscordBotTrigger implements INodeType {
 			includeRaw: settings.includeRaw === true,
 		};
 
+		// Cleared by closeFunction so items still being built (attachment downloads) are dropped.
+		let active = true;
+		const reportFailure = (error: unknown): void =>
+			this.saveFailedExecution(new NodeOperationError(this.getNode(), describeError(error)));
+
 		const subscriber: Subscriber = {
 			events: new Set([definition.name]),
 			onEvent: (event, context) => {
 				if (!matchesFilters(context, filters)) {
 					return;
 				}
-				void buildTriggerItem(this.helpers, event, context, itemOptions).then(
-					(item) => this.emit([[item]]),
-					(error: unknown) =>
-						this.saveFailedExecution(new NodeOperationError(this.getNode(), describeError(error))),
-				);
+				void buildTriggerItem(this.helpers, event, context, itemOptions).then((item) => {
+					if (!active) {
+						return;
+					}
+					try {
+						this.emit([[item]]);
+					} catch (error) {
+						reportFailure(error);
+					}
+				}, reportFailure);
 			},
 			onFatalError: (error) =>
 				this.emitError(
@@ -93,7 +106,10 @@ export class DiscordBotTrigger implements INodeType {
 		}
 
 		return {
-			closeFunction: async () => unsubscribe(),
+			closeFunction: async () => {
+				active = false;
+				unsubscribe();
+			},
 		};
 	}
 }
