@@ -24,6 +24,7 @@ export interface FakeContextOptions {
 	status?: ConnectionSummary;
 	connection?: Partial<DiscordConnection>;
 	files?: Record<string, { data: Buffer; fileName?: string; mimeType?: string }>;
+	helpers?: Record<string, unknown>;
 }
 
 /** An OperationContext whose parameters come from a map (same values for every item). */
@@ -35,7 +36,7 @@ export function fakeContext(
 	const items = options.items ?? [{}];
 	return {
 		node: TEST_NODE,
-		functions: {} as IExecuteFunctions,
+		functions: { helpers: options.helpers ?? {} } as unknown as IExecuteFunctions,
 		getNodeParameter: (name: string, _itemIndex: number, fallback?: unknown) =>
 			name in parameters ? parameters[name] : fallback,
 		inputJson: (itemIndex: number) => items[itemIndex] ?? {},
