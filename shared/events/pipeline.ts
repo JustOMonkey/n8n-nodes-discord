@@ -1,9 +1,12 @@
 import type { GatewayDispatchPayload } from 'discord.js';
 import { channelHandlers } from './handlers/channels';
+import { expressionHandlers } from './handlers/expressions';
 import { guildHandlers } from './handlers/guilds';
 import { payloadOf, type HandlerMap, type PipelineContext } from './handlers/helpers';
 import { memberHandlers } from './handlers/members';
 import { messageHandlers } from './handlers/messages';
+import { miscHandlers } from './handlers/misc';
+import { voiceHandlers } from './handlers/voice';
 import type { EntityStore } from './store';
 import type { NormalizedEvent } from './types';
 
@@ -12,6 +15,9 @@ const HANDLERS: HandlerMap = {
 	...messageHandlers,
 	...memberHandlers,
 	...channelHandlers,
+	...voiceHandlers,
+	...expressionHandlers,
+	...miscHandlers,
 };
 
 export const HANDLED_PACKET_TYPES: ReadonlySet<string> = new Set(Object.keys(HANDLERS));
