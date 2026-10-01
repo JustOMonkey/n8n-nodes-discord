@@ -115,13 +115,15 @@ Les libellés UI sont en anglais (convention n8n, contrôlée par le linter).
 ### 4.3 Intents et cache
 
 - Intents = **tous les intents non-privilégiés** + les privilégiés cochés dans le credential. Ajouter un trigger ne provoque jamais de reconnexion.
-- Cache : `makeCache` / `sweepers` configurés depuis le credential (messages limités et expirés). Le cache sert uniquement aux snapshots « ancien état » et aux opérations Gateway-only.
+- Cache discord.js réduit à ce dont les opérations Gateway-only ont besoin (guilds, salons, rôles, membres, états vocaux) : `MessageManager`, `PresenceManager` et `ReactionManager` à 0.
+- **`EntityStore`** : cache propre d'objets **API bruts** (JSON des paquets), hydraté par `READY` / `GUILD_CREATE` puis tenu à jour par chaque paquet. Il fournit l'ancien état au format API exact, sans conversion. Messages : LRU par salon + durée de vie, réglés dans le credential (défauts 100 messages, 3600 s).
 
 ### 4.4 Dispatch « raw-first »
 
-- Écoute **par type de paquet** (`client.ws.on('MESSAGE_CREATE', …)`), attachée seulement si au moins un abonné l'exige, détachée quand plus aucun ne l'exige.
+- Un seul listener `raw` par connexion alimente l'`EventPipeline` : chaque paquet met à jour l'`EntityStore`, puis produit zéro ou plusieurs événements normalisés, distribués aux seuls abonnés concernés.
 - Payload émis : `d` brut (format API).
-- Événements `*_UPDATE` : au moment du paquet (avant patch), snapshot de l'ancien état depuis le cache, converti au format API (`snapshots.ts`) → `old` ; `changes[]` = liste des clés de premier niveau modifiées (comparaison profonde). Hors cache : `old: null`, `changes: null`, `partial: true`.
+- Événements `*_UPDATE` : ancien état lu dans l'`EntityStore` avant sa mise à jour → `old` ; `changes[]` = clés de premier niveau du paquet dont la valeur diffère de l'ancien état (comparaison profonde). Hors store : `old: null`, `changes: null`, `partial: true`.
+- Événements de suppression (`MESSAGE_DELETE`, `MESSAGE_DELETE_BULK`, `GUILD_MEMBER_REMOVE`, `GUILD_ROLE_DELETE`, `CHANNEL_DELETE`, `THREAD_DELETE`…) : `old` = dernier état connu (ex. contenu du message supprimé).
 - Événements non 1:1 avec un paquet :
   - `emojiCreate/Update/Delete`, `stickerCreate/Update/Delete`, `guildSoundboardSound*` : diff liste ancienne (cache) / nouvelle (paquet) ;
   - `guildCreate` (bot ajouté) vs `guildAvailable` (outage terminé) vs chargement initial (ignoré) : selon la présence dans le cache et l'état `ready` ;
@@ -263,7 +265,7 @@ nodes/DiscordBot/                  DiscordBot.node.ts · resources/<resource>/<o
 nodes/DiscordBotTrigger/           DiscordBotTrigger.node.ts · events/<catégorie>.ts
 nodes/DiscordInteractionTrigger/   DiscordInteractionTrigger.node.ts
 shared/connection/                 registry.ts · DiscordConnection.ts · intents.ts · options.ts
-shared/events/                     catalog.ts · dispatch.ts · snapshots.ts · derived.ts · diff.ts
+shared/events/                     catalog.ts · types.ts · json.ts · store.ts · diff.ts · pipeline.ts · context.ts · derived.ts · filters.ts
 shared/interactions/               router.ts · stateStore.ts · customId.ts · sendAndWait.ts
 shared/builders/                   message/{ui,json,blocks,files}.ts · modal.ts · command.ts
 shared/api/                        errors.ts · paginate.ts · resolvers.ts
@@ -278,13 +280,13 @@ test/                              fixtures/ (paquets Gateway enregistrés) · *
 - Le bot n'est en ligne que si au moins un trigger est actif sur son token (ou un bail temporaire).
 - Mémoire : l'intent Presence et le cache de messages augmentent la consommation sur les gros serveurs (réglable dans le credential).
 
-## 10. Spikes à mener avant la Phase 2
+## 10. Spikes — résolus par lecture du code source (n8n 2.41.4, n8n-core 2.16.1)
 
-| # | Question | Repli si non |
+| # | Question | Résultat |
 |---|---|---|
-| S1 | Le resume URL signé (`getSignedResumeUrl`) permet-il un `custom_id` ≤ 100 caractères (`n8nw:{execId}:{choix}:{signature}`) reconstructible par le routeur ? | Map en mémoire `execId → resumeUrl` : les boutons Send & Wait ne survivent plus à un redémarrage |
-| S2 | Un `webhook()` renvoyant `workflowData: undefined` laisse-t-il l'exécution en attente ? | Contrôle des droits dans le routeur via une map en mémoire des contraintes |
-| S3 | Les sorties dynamiques par expression fonctionnent-elles sur un node **trigger** ? | Nombre fixe de sorties (ex. 10) masquées selon le nombre de règles, ou un seul output + champ `route` |
+| S1 | Le resume URL signé tient-il dans un `custom_id` ≤ 100 caractères ? | ✅ avec encodage. `getSignedResumeUrl()` = `{webhookWaitingBaseUrl}/{executionId}/{nodeId}?signature={HMAC-SHA256 hex}`, signature calculée sur `pathname + search` uniquement (pas l'hôte). Brut ≈ 120 car. → **encodage base64url** du nodeId (UUID → 22 car.) et de la signature (32 octets → 43 car.) : `n8nw:{execId base36}:{nodeId}:{choix}:{sig}` ≈ 80 car. Le choix passe dans le body du POST (pas dans l'URL signée). n8n ne traite le node en « send and wait » (validation HMAC) que si `parameters.operation === 'sendAndWait'` ; le webhook du node doit avoir `path: '={{ $nodeId }}'`, `restartWebhook: true`. Base du chemin reconstruite par le routeur depuis `N8N_ENDPOINT_WEBHOOK_WAIT` (défaut `webhook-waiting`), POST sur l'URL de l'instance. |
+| S2 | Un `webhook()` renvoyant `workflowData: undefined` laisse-t-il l'exécution en attente ? | ✅ `executeWebhook` répond (`webhookResponse`) et retourne avant toute exécution ; les modifications (`waitTill`, node désactivé) ne sont qu'en mémoire → l'exécution reste `waiting` en base. |
+| S3 | Les sorties dynamiques par expression fonctionnent-elles sur un trigger ? | ✅ `getNodeOutputs` évalue l'expression pour tout node ; `executeTriggerNode` renvoie `inputData.main` (hors mode manuel) → `emit([[…], […]])` alimente chaque sortie. |
 
 ## 11. Tests
 
@@ -300,7 +302,7 @@ Chaque phase a son propre plan d'implémentation.
 
 | Phase | Contenu | Terminé quand |
 |---|---|---|
-| **1. Fondation** (+ spikes S1-S3) | Package (`strict: false`, discord.js 14.27.0, suppression des exemples), credential, registre + connexion (§4), Discord Bot Trigger complet (§5), vitest | Un workflow par catégorie d'événement reçoit ses événements via **une seule** connexion ; codes fatals affichés à l'activation ; tests verts |
+| **1. Fondation** | Package (`strict: false`, discord.js 14.27.0, suppression des exemples), credential, registre + connexion (§4), Discord Bot Trigger complet (§5), vitest | Un workflow par catégorie d'événement reçoit ses événements via **une seule** connexion ; codes fatals affichés à l'activation ; tests verts |
 | **2. Messages & interactions** | Node Discord Bot (routeur, erreurs, locators, pagination), ressources Message / Interaction / Bot / Utility, builders message + modal, Interaction Trigger (routage, ACK, store), Send and Wait | Scénario « Oui / Non » fonctionnel dans les deux modèles (A et B) ; message CV2 complet construit en UI et en JSON |
 | **3. Commandes** | Builder de commande, auto-enregistrement, ressource Command, autocomplete, modals depuis commandes | Une commande slash avec sous-commandes et autocomplete est enregistrée et routée sans autre configuration |
 | **4. Couverture REST complète** | Toutes les ressources restantes de l'inventaire §10 | Chaque opération de l'inventaire est disponible et testée |
