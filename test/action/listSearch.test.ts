@@ -1,6 +1,11 @@
 import { beforeEach, describe, expect, it } from 'vitest';
-import { clearListCache, listChannels, listGuilds } from '../../nodes/DiscordBot/listSearch';
-import { FakeRest } from '../helpers/fakeRest';
+import {
+	channelPage,
+	clearListCache,
+	listChannels,
+	listGuilds,
+} from '../../nodes/DiscordBot/listSearch';
+import { FakeRest, type RecordedCall } from '../helpers/fakeRest';
 
 beforeEach(() => clearListCache());
 
@@ -47,5 +52,49 @@ describe('listChannels', () => {
 		expect(
 			fake.calls.filter((call) => call.route === '/guilds/111111111111111111/channels'),
 		).toHaveLength(1);
+	});
+});
+
+/** A bot in 12 servers ("Server 1"…"Server 12"), each with one text channel "chat-<n>". */
+function manyServers() {
+	const ids = Array.from(
+		{ length: 12 },
+		(_, index) => `1000000000000000${String(index + 1).padStart(2, '0')}`,
+	);
+	return new FakeRest()
+		.respond(
+			'GET',
+			'/users/@me/guilds',
+			ids.map((id, index) => ({ id, name: `Server ${index + 1}` })),
+		)
+		.respond('GET', /^\/guilds\/\d+\/channels$/, (call: RecordedCall) => {
+			const index = ids.indexOf(call.route.split('/')[2]) + 1;
+			return [{ id: `c${index}`, name: `chat-${index}`, type: 0, position: 0 }];
+		})
+		.respond('GET', /^\/guilds\/\d+\/threads\/active$/, { threads: [] });
+}
+
+describe('channelPage (final review)', () => {
+	it('pages through every server instead of stopping at ten', async () => {
+		const fake = manyServers();
+		const first = await channelPage(fake as never, undefined);
+		expect(first.results).toHaveLength(10);
+		expect(first.paginationToken).toBe('10');
+		const second = await channelPage(fake as never, undefined, undefined, first.paginationToken);
+		expect(second.results.map((item) => item.name)).toEqual([
+			'Server 11 › #chat-11',
+			'Server 12 › #chat-12',
+		]);
+		expect(second.paginationToken).toBeUndefined();
+	});
+
+	it('finds the channels of a server by its name, past the first ten servers', async () => {
+		const page = await channelPage(manyServers() as never, undefined, 'server 12');
+		expect(page.results).toEqual([{ name: 'Server 12 › #chat-12', value: 'c12' }]);
+	});
+
+	it('lists only the chosen server', async () => {
+		const page = await channelPage(manyServers() as never, '100000000000000003');
+		expect(page).toEqual({ results: [{ name: 'Server 3 › #chat-3', value: 'c3' }] });
 	});
 });

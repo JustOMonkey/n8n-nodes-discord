@@ -89,6 +89,10 @@ Channels, servers and messages can be picked from a list, typed as IDs, or paste
   active workflows using that credential are reactivated automatically by n8n.
 - With the Server Members intent, the bot loads every member of each server after connecting, so
   member events (role added, timeout, nickname…) include the previous state from the first change.
+- Actions use the REST API and do not connect the gateway, except **Bot → Set Presence**: without an
+  active trigger, the bot goes offline a minute later and the presence is lost (`kept_online: false`).
+  Each such call opens a new gateway session, and Discord resets the token after 1000 sessions a day:
+  keep a trigger active instead of setting the presence on a short schedule.
 
 ## Roadmap
 

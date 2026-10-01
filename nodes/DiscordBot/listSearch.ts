@@ -82,7 +82,7 @@ export async function listChannels(
 		guilds.map((guild) => [getString(guild, 'id'), getString(guild, 'name') ?? '']),
 	);
 	const results: INodeListSearchItems[] = [];
-	for (const guildId of guildIds.slice(0, MAX_GUILDS_SCANNED)) {
+	for (const guildId of guildIds) {
 		const channels = await cachedList(
 			rest,
 			Routes.guildChannels(guildId),
@@ -100,8 +100,11 @@ export async function listChannels(
 			const prefix = typeof channel.type === 'number' ? SENDABLE.get(channel.type) : undefined;
 			const name = getString(channel, 'name') ?? '';
 			const id = getString(channel, 'id');
-			if (prefix === undefined || id === undefined || !matches(name, filter)) continue;
-			results.push({ name: `${names.get(guildId) ?? guildId} › ${prefix}${name}`, value: id });
+			const guildName = names.get(guildId) ?? guildId;
+			if (prefix === undefined || id === undefined) continue;
+			// Typing a server name lists its channels too.
+			if (!matches(name, filter) && !matches(guildName, filter)) continue;
+			results.push({ name: `${guildName} › ${prefix}${name}`, value: id });
 		}
 	}
 	return results;
@@ -122,18 +125,45 @@ export async function searchGuilds(
 	return { results: await withListRest(this, async (rest) => await listGuilds(rest, filter)) };
 }
 
+/**
+ * Channels of the chosen server, or of every server of the bot ten servers per page (n8n asks
+ * for the next page with the returned token). Pages without a match are skipped.
+ */
+export async function channelPage(
+	rest: RestLike,
+	guild: string | undefined,
+	filter?: string,
+	paginationToken?: string,
+): Promise<INodeListSearchResult> {
+	const guildIds =
+		guild !== undefined && guild.trim() !== ''
+			? [guild.trim()]
+			: (await listGuilds(rest)).map((entry) => String(entry.value));
+	const token = Number(paginationToken);
+	let next = Number.isInteger(token) && token > 0 ? token : 0;
+	const results: INodeListSearchItems[] = [];
+	while (next < guildIds.length && results.length === 0) {
+		const batch = guildIds.slice(next, next + MAX_GUILDS_SCANNED);
+		next += batch.length;
+		results.push(...(await listChannels(rest, batch, filter)));
+	}
+	return next < guildIds.length ? { results, paginationToken: String(next) } : { results };
+}
+
 export async function searchChannels(
 	this: ILoadOptionsFunctions,
 	filter?: string,
+	paginationToken?: string,
 ): Promise<INodeListSearchResult> {
 	const guild = this.getCurrentNodeParameter('guild', { extractValue: true });
-	return {
-		results: await withListRest(this, async (rest) => {
-			const guildIds =
-				typeof guild === 'string' && guild.trim() !== ''
-					? [guild.trim()]
-					: (await listGuilds(rest)).map((entry) => String(entry.value));
-			return await listChannels(rest, guildIds, filter);
-		}),
-	};
+	return await withListRest(
+		this,
+		async (rest) =>
+			await channelPage(
+				rest,
+				typeof guild === 'string' ? guild : undefined,
+				filter,
+				paginationToken,
+			),
+	);
 }

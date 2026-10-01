@@ -33,7 +33,31 @@ describe('bot resource', () => {
 			activities: [{ name: 'the queue', type: ActivityType.Watching }],
 		};
 		expect(setPresence).toHaveBeenCalledWith(presence);
-		expect(item.json).toEqual({ success: true, presence });
+		expect(item.json).toEqual({ success: true, presence, kept_online: false });
+	});
+
+	it('clears the current activity when the activity type is None (final review)', async () => {
+		const setPresence = vi.fn();
+		const [item] = await run(
+			'setPresence',
+			{ presenceStatus: 'online', activityType: 'none', activityName: '' },
+			{ connection: { setPresence } },
+		);
+		expect(setPresence).toHaveBeenCalledWith({ status: 'online', activities: [] });
+		expect(item.json.presence).toEqual({ status: 'online', activities: [] });
+	});
+
+	it('says whether a trigger keeps the presence online (final review)', async () => {
+		const parameters = { presenceStatus: 'idle', activityType: 'none' };
+		const kept = await run('setPresence', parameters, {
+			connection: { setPresence: vi.fn() },
+			status: { state: 'ready', subscribers: 1, leases: 0 },
+		});
+		expect(kept[0].json.kept_online).toBe(true);
+		const description = botResource.operations.find(
+			(candidate) => candidate.value === 'setPresence',
+		)?.description;
+		expect(description).toContain('Discord Bot Trigger');
 	});
 
 	it('reads the bot user, the application and the gateway info', async () => {

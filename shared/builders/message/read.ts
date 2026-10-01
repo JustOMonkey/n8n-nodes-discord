@@ -188,7 +188,7 @@ function readOptions(raw: JsonObject): MessageOptionsInput {
 			parse,
 			users: parseIdList(raw.mentionUsers),
 			roles: parseIdList(raw.mentionRoles),
-			repliedUser: raw.mentionRepliedUser === true,
+			repliedUser: raw.mentionRepliedUser !== false,
 		};
 	}
 	return options;

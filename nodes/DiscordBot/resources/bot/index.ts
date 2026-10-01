@@ -76,20 +76,27 @@ const setPresence: OperationDefinition = {
 	value: 'setPresence',
 	name: 'Set Presence',
 	action: 'Set the bot presence',
-	description: 'Change the status and activity of the bot (connects the gateway if needed)',
+	description:
+		'Change the status and activity of the bot; it stays online only while a Discord Bot Trigger is active',
 	needsCredentials: true,
 	properties: PRESENCE_FIELDS,
 	execute: async (context, itemIndex) => {
 		const get = (name: string, fallback: string): string =>
 			String(context.getNodeParameter(name, itemIndex, fallback));
-		const presence = presenceFromSettings({
-			presenceStatus: get('presenceStatus', 'online'),
-			activityType: get('activityType', 'none'),
-			activityName: get('activityName', ''),
-			activityUrl: get('activityUrl', ''),
-		});
+		// No activity must be sent as an empty list: discord.js keeps the current one otherwise.
+		const presence = {
+			activities: [],
+			...presenceFromSettings({
+				presenceStatus: get('presenceStatus', 'online'),
+				activityType: get('activityType', 'none'),
+				activityName: get('activityName', ''),
+				activityUrl: get('activityUrl', ''),
+			}),
+		};
 		await context.withGateway((connection) => connection.setPresence(presence));
-		return { json: { success: true, presence: toJson(presence) } };
+		// Without a trigger the gateway closes after a minute of inactivity, and the presence with it.
+		const keptOnline = context.connectionStatus().subscribers > 0;
+		return { json: { success: true, presence: toJson(presence), kept_online: keptOnline } };
 	},
 };
 

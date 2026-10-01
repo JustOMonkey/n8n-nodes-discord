@@ -71,6 +71,12 @@ function buildChild(block: ChildBlock, location: string): ChildBuilder {
 				if (block.accessory.type === 'button') {
 					section.setButtonAccessory(buildButton(block.accessory.button, `${location} › Button`));
 				} else {
+					if (block.accessory.url.trim() === '') {
+						throw new MessageBuildError(
+							location,
+							'a thumbnail URL is required, or pick the Button accessory',
+						);
+					}
 					const thumbnail = new ThumbnailBuilder().setURL(block.accessory.url);
 					if (block.accessory.description) thumbnail.setDescription(block.accessory.description);
 					if (block.accessory.spoiler) thumbnail.setSpoiler(true);

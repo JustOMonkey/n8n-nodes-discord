@@ -99,7 +99,7 @@ describe('readMessageInput', () => {
 					parse: ['users'],
 					users: ['223456789012345678'],
 					roles: [],
-					repliedUser: false,
+					repliedUser: true,
 				},
 			},
 		});
@@ -196,5 +196,22 @@ describe('readMessageInput', () => {
 			},
 			{ name: 'renamed.png', data: Buffer.from('other'), contentType: 'image/png', spoiler: false },
 		]);
+	});
+
+	it('keeps notifying the replied user unless that option is turned off (final review)', async () => {
+		const input = await readMessageInput(
+			context({
+				messageMode: 'ui',
+				content: 'Hi',
+				messageOptions: { mentionRoles: '323456789012345678' },
+			}),
+			0,
+		);
+		expect(input.options.allowedMentions).toEqual({
+			parse: ['users', 'roles', 'everyone'],
+			users: [],
+			roles: ['323456789012345678'],
+			repliedUser: true,
+		});
 	});
 });
