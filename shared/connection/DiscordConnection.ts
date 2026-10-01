@@ -15,6 +15,7 @@ import {
 	createDiscordJsClient,
 	type GatewayClient,
 	type GatewayClientFactory,
+	type RestLike,
 	type StatusChange,
 } from './client';
 import {
@@ -33,6 +34,12 @@ export type ConnectionState =
 	| 'reconnecting'
 	| 'failed'
 	| 'destroyed';
+
+export interface ConnectionSummary {
+	state: ConnectionState | 'none';
+	subscribers: number;
+	leases: number;
+}
 
 export interface Subscriber {
 	/** Catalog event names this subscriber wants. */
@@ -85,6 +92,8 @@ export class DiscordConnection {
 	private nextSubscriberId = 1;
 
 	private leaseCount = 0;
+
+	private restUsers = 0;
 
 	private readyPromise: Promise<void> | null = null;
 
@@ -178,6 +187,29 @@ export class DiscordConnection {
 		if (this.state === 'idle') {
 			this.scheduleClose(this.timings.idleMs, true);
 		}
+	}
+
+	/** Runs REST calls with this token's shared client; the connection stays open meanwhile. */
+	async withRest<T>(fn: (rest: RestLike) => Promise<T>): Promise<T> {
+		if (!this.isUsable()) {
+			throw new DiscordConnectionError(
+				'The Discord connection was closed',
+				'destroyed',
+				'Retry the operation.',
+			);
+		}
+		this.restUsers += 1;
+		this.cancelClose();
+		try {
+			return await fn(this.client.rest);
+		} finally {
+			this.restUsers -= 1;
+			this.scheduleClose(this.timings.idleMs, this.state === 'idle');
+		}
+	}
+
+	describe(): ConnectionSummary {
+		return { state: this.state, subscribers: this.subscribers.size, leases: this.leaseCount };
 	}
 
 	setPresence(presence: PresenceData): void {
@@ -461,7 +493,12 @@ export class DiscordConnection {
 	}
 
 	private scheduleClose(delayMs: number, restart = false): void {
-		if (!this.isUsable() || this.subscribers.size > 0 || this.leaseCount > 0) {
+		if (
+			!this.isUsable() ||
+			this.subscribers.size > 0 ||
+			this.leaseCount > 0 ||
+			this.restUsers > 0
+		) {
 			return;
 		}
 		if (this.closeTimer) {

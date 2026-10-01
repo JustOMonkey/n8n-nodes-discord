@@ -85,7 +85,9 @@ describe('DiscordConnectionRegistry', () => {
 		await expect(registry.subscribe(parseCredentials({}), subscriber())).rejects.toMatchObject({
 			code: 'token-missing',
 		});
-		expect(() => registry.getRest(parseCredentials({}))).toThrow('no bot token');
+		await expect(
+			registry.withRest(parseCredentials({}), async () => undefined),
+		).rejects.toMatchObject({ code: 'token-missing' });
 	});
 
 	it('replaces a failed connection on the next subscribe', async () => {
@@ -101,7 +103,11 @@ describe('DiscordConnectionRegistry', () => {
 	it('serves REST from the gateway connection of the same token', async () => {
 		const { registry, clients } = setup();
 		await subscribeReady(registry, clients, 't');
-		expect(registry.getRest(parseCredentials({ botToken: 't' }))).toBe(clients[0].rest);
+		const rest = await registry.withRest(
+			parseCredentials({ botToken: 't' }),
+			async (shared) => shared,
+		);
+		expect(rest).toBe(clients[0].rest);
 		expect(clients).toHaveLength(1);
 	});
 
