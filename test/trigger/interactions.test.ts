@@ -79,6 +79,15 @@ const VOTE = {
 };
 
 describe('Discord Bot Trigger interactions', () => {
+	it('tells Send and Wait where n8n waits for answers', async () => {
+		vi.stubEnv('WEBHOOK_URL', '');
+		vi.stubEnv('N8N_ENDPOINT_WEBHOOK_WAIT', '');
+		await activate({ event: 'messageCreate' });
+		const registry = Reflect.get(globalThis, REGISTRY_KEY) as DiscordConnectionRegistry;
+		expect(registry.waits.waitingBaseUrl()).toBe('http://localhost:5678/webhook-waiting');
+		vi.unstubAllEnvs();
+	});
+
 	it('sends each button to the output of its rule after deferring (model A)', async () => {
 		const { emitted } = await activate(VOTE);
 		client.emitPacket(interactionPacket(buttonInteraction('vote:no')));

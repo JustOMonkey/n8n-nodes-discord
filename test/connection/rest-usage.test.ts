@@ -4,6 +4,7 @@ import { parseCredentials } from '../../shared/connection/options';
 import { DiscordConnectionRegistry } from '../../shared/connection/registry';
 import { FakeGatewayClient } from '../helpers/fakeClient';
 import { FakeRest } from '../helpers/fakeRest';
+import { SendAndWaitState } from '../../shared/sendAndWait/state';
 
 function setup() {
 	const clients: FakeGatewayClient[] = [];
@@ -103,5 +104,21 @@ describe('registry.statusOf', () => {
 		clients[0].emitReady();
 		await pending;
 		expect(registry.statusOf(options)).toEqual({ state: 'ready', subscribers: 1, leases: 0 });
+	});
+});
+
+describe('registry.holdGateway', () => {
+	it('keeps the gateway connected until the hold is released', async () => {
+		const { registry, clients } = setup();
+		expect(registry.waits).toBeInstanceOf(SendAndWaitState);
+		const holding = registry.holdGateway(options, 'k');
+		await vi.waitFor(() => expect(clients[0].loginCalls).toBe(1));
+		clients[0].emitReady();
+		await holding;
+		await vi.advanceTimersByTimeAsync(120_000);
+		expect(clients[0].destroyCalls).toBe(0);
+		registry.waits.release('k');
+		await vi.advanceTimersByTimeAsync(60_000);
+		expect(clients[0].destroyCalls).toBe(1);
 	});
 });

@@ -13,6 +13,7 @@ function fakeTriggerContext(parameters: Record<string, unknown>) {
 	const context = {
 		getNodeParameter: (name: string, fallback?: unknown) => parameters[name] ?? fallback,
 		getCredentials: async () => ({ botToken: 'token' }),
+		getInstanceBaseUrl: () => 'http://localhost:5678/',
 		getNode: () => ({
 			id: 'node-1',
 			name: 'Discord Bot Trigger',

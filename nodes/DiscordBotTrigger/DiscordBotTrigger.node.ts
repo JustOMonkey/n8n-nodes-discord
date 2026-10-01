@@ -19,6 +19,7 @@ import type { Subscriber } from '../../shared/connection/DiscordConnection';
 import { connectionNodeError, describeError } from '../../shared/connection/errors';
 import { parseCredentials } from '../../shared/connection/options';
 import { DiscordConnectionRegistry } from '../../shared/connection/registry';
+import { fallbackWaitingBaseUrl } from '../../shared/sendAndWait/codec';
 import { getEventDefinition } from '../../shared/events/catalog';
 import { matchesFilters, parseFilters, type TriggerFilters } from '../../shared/events/filters';
 import { interactionOutputs, triggerProperties } from './description';
@@ -135,6 +136,12 @@ export class DiscordBotTrigger implements INodeType {
 					new NodeOperationError(this.getNode(), error.message, { description: error.hint }),
 				),
 		};
+
+		// Send and Wait clicks resume executions through the waiting webhook of this instance.
+		DiscordConnectionRegistry.global().waits.setWaitingBaseUrl(
+			fallbackWaitingBaseUrl(this.getInstanceBaseUrl()),
+			false,
+		);
 
 		let unsubscribe: () => void;
 		try {

@@ -7,6 +7,7 @@ import {
 	type Subscriber,
 } from './DiscordConnection';
 import type { InteractionStateStore } from '../interactions/store';
+import { SendAndWaitState } from '../sendAndWait/state';
 import type { RestLike } from './client';
 import { DiscordConnectionError } from './errors';
 import { connectionKey, optionsFingerprint, type ConnectionOptions } from './options';
@@ -34,8 +35,11 @@ export class DiscordConnectionRegistry {
 
 	private readonly logger: ConnectionLogger;
 
+	readonly waits: SendAndWaitState;
+
 	constructor(private readonly deps: ConnectionDeps = {}) {
 		this.logger = deps.logger ?? LoggerProxy;
+		this.waits = deps.waits ?? new SendAndWaitState();
 	}
 
 	/**
@@ -84,6 +88,12 @@ export class DiscordConnectionRegistry {
 		} finally {
 			release();
 		}
+	}
+
+	/** Keeps the gateway of this token online for a pending Send and Wait (see SendAndWaitState). */
+	async holdGateway(options: ConnectionOptions, key: string, until?: Date): Promise<void> {
+		const release = await this.obtain(options).acquireLease();
+		this.waits.hold(key, release, until);
 	}
 
 	/** State of the connection of this token, without opening one. */
@@ -148,7 +158,7 @@ export class DiscordConnectionRegistry {
 					this.connections.delete(key);
 				}
 			},
-			this.deps,
+			{ ...this.deps, waits: this.waits },
 		);
 		this.connections.set(key, connection);
 		return connection;

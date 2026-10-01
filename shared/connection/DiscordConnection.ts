@@ -18,6 +18,7 @@ import {
 	type InteractionClaim,
 } from '../interactions/router';
 import { InteractionStateStore } from '../interactions/store';
+import type { SendAndWaitState } from '../sendAndWait/state';
 import {
 	createDiscordJsClient,
 	type GatewayClient,
@@ -77,6 +78,7 @@ export interface ConnectionDeps {
 	createClient?: GatewayClientFactory;
 	timings?: Partial<ConnectionTimings>;
 	logger?: ConnectionLogger;
+	waits?: SendAndWaitState;
 }
 
 const IDENTIFY_WARNING_THRESHOLD = 100;
