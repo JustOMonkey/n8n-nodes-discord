@@ -1,19 +1,22 @@
 {
-	"name": "n8n-nodes-<...>",
+	"name": "@justonemonkey/n8n-nodes-discord",
 	"version": "0.1.0",
-	"description": "",
+	"description": "n8n community nodes for Discord bots built on discord.js: every gateway event over one shared connection per bot token",
 	"license": "MIT",
-	"homepage": "",
+	"homepage": "https://github.com/JustOMonkey/n8n-nodes-discord",
 	"keywords": [
-		"n8n-community-node-package"
+		"n8n-community-node-package",
+		"discord",
+		"discord.js",
+		"discord-bot"
 	],
 	"author": {
-		"name": "",
-		"email": ""
+		"name": "JUSTONEMONKEY",
+		"email": "contact@justonemonkey.space"
 	},
 	"repository": {
 		"type": "git",
-		"url": "https://github.com/<...>/n8n-nodes-<...>.git"
+		"url": "https://github.com/JustOMonkey/n8n-nodes-discord.git"
 	},
 	"scripts": {
 		"build": "n8n-node build",
@@ -21,30 +24,36 @@
 		"dev": "n8n-node dev",
 		"lint": "n8n-node lint",
 		"lint:fix": "n8n-node lint --fix",
+		"test": "vitest run",
+		"test:watch": "vitest",
 		"release": "n8n-node release",
 		"prepublishOnly": "n8n-node prerelease"
 	},
 	"files": [
 		"dist"
 	],
+	"publishConfig": {
+		"access": "public"
+	},
 	"n8n": {
 		"n8nNodesApiVersion": 1,
-		"strict": true,
+		"strict": false,
 		"credentials": [
-			"dist/credentials/GithubIssuesApi.credentials.js",
-			"dist/credentials/GithubIssuesOAuth2Api.credentials.js"
+			"dist/credentials/DiscordBotApi.credentials.js"
 		],
-		"nodes": [
-			"dist/nodes/GithubIssues/GithubIssues.node.js",
-			"dist/nodes/Example/Example.node.js"
-		]
+		"nodes": []
+	},
+	"dependencies": {
+		"discord.js": "14.27.0"
 	},
 	"devDependencies": {
-		"@n8n/node-cli": "*",
+		"@n8n/node-cli": "0.50.3",
+		"@types/node": "22.20.4",
 		"eslint": "9.39.4",
 		"prettier": "3.8.3",
 		"release-it": "20.2.0",
-		"typescript": "5.9.3"
+		"typescript": "5.9.3",
+		"vitest": "5.0.3"
 	},
 	"peerDependencies": {
 		"n8n-workflow": "*"
