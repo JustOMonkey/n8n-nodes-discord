@@ -5,6 +5,7 @@ import {
 	type INodeType,
 	type INodeTypeDescription,
 } from 'n8n-workflow';
+import { searchChannels, searchGuilds } from './listSearch';
 import { RESOURCES } from './resources';
 import { resourceProperties, runOperations } from './router';
 
@@ -43,6 +44,13 @@ export class DiscordBot implements INodeType {
 			},
 			...RESOURCES.flatMap((resource) => resourceProperties(resource)),
 		],
+	};
+
+	methods = {
+		listSearch: {
+			searchGuilds,
+			searchChannels,
+		},
 	};
 
 	async execute(this: IExecuteFunctions): Promise<INodeExecutionData[][]> {
