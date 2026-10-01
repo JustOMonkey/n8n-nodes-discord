@@ -1,4 +1,5 @@
 import type { GatewayDispatchPayload } from 'discord.js';
+import { deriveEvents } from './derived';
 import { channelHandlers } from './handlers/channels';
 import { expressionHandlers } from './handlers/expressions';
 import { guildHandlers } from './handlers/guilds';
@@ -41,6 +42,7 @@ export class EventPipeline {
 		const handler = HANDLERS[packet.t] as AnyPacketHandler | undefined;
 		const events = handler ? handler(packet, this.context) : [];
 		const source = payloadOf(packet);
-		return [...events, { name: 'raw', gatewayType: packet.t, data: source, source }];
+		const derived = events.flatMap((event) => deriveEvents(event, this.store.selfUserId));
+		return [...events, ...derived, { name: 'raw', gatewayType: packet.t, data: source, source }];
 	}
 }
