@@ -1,0 +1,436 @@
+import type { GatewayDispatchPayload, PresenceData, REST } from 'discord.js';
+import { LoggerProxy } from 'n8n-workflow';
+import { buildContext, type FilterContext } from '../events/context';
+import type { JsonObject } from '../events/json';
+import { EventPipeline } from '../events/pipeline';
+import { EntityStore } from '../events/store';
+import type { NormalizedEvent } from '../events/types';
+import {
+	createDiscordJsClient,
+	type GatewayClient,
+	type GatewayClientFactory,
+	type StatusChange,
+} from './client';
+import {
+	DiscordConnectionError,
+	describeError,
+	fatalCloseError,
+	loginError,
+	settle,
+} from './errors';
+import type { ConnectionOptions } from './options';
+
+export type ConnectionState =
+	| 'idle'
+	| 'connecting'
+	| 'ready'
+	| 'reconnecting'
+	| 'failed'
+	| 'destroyed';
+
+export interface Subscriber {
+	/** Catalog event names this subscriber wants. */
+	readonly events: ReadonlySet<string>;
+	onEvent(event: NormalizedEvent, context: FilterContext): void;
+	onFatalError(error: DiscordConnectionError): void;
+}
+
+export interface ConnectionTimings {
+	readyTimeoutMs: number;
+	/** Delay before closing once the last trigger left; saving a workflow reactivates it meanwhile. */
+	graceMs: number;
+	/** Delay before closing a connection only used by leases or REST calls. */
+	idleMs: number;
+}
+
+export const DEFAULT_TIMINGS: ConnectionTimings = {
+	readyTimeoutMs: 30_000,
+	graceMs: 30_000,
+	idleMs: 60_000,
+};
+
+export type ConnectionLogger = Pick<typeof LoggerProxy, 'debug' | 'info' | 'warn' | 'error'>;
+
+export interface ConnectionDeps {
+	createClient?: GatewayClientFactory;
+	timings?: Partial<ConnectionTimings>;
+	logger?: ConnectionLogger;
+}
+
+const IDENTIFY_WARNING_THRESHOLD = 100;
+
+/** One gateway session for one bot token, shared by every trigger and action using that token. */
+export class DiscordConnection {
+	private state: ConnectionState = 'idle';
+
+	private readonly client: GatewayClient;
+
+	private readonly store: EntityStore;
+
+	private readonly pipeline: EventPipeline;
+
+	private readonly timings: ConnectionTimings;
+
+	private readonly logger: ConnectionLogger;
+
+	private readonly subscribers = new Map<number, Subscriber>();
+
+	private nextSubscriberId = 1;
+
+	private leaseCount = 0;
+
+	private readyPromise: Promise<void> | null = null;
+
+	private settleReady: ((error?: DiscordConnectionError) => void) | null = null;
+
+	private closeTimer: ReturnType<typeof setTimeout> | null = null;
+
+	private fatalError: DiscordConnectionError | null = null;
+
+	private presence: PresenceData;
+
+	private presenceChanged = false;
+
+	constructor(
+		readonly options: ConnectionOptions,
+		private readonly onClosed: (connection: DiscordConnection) => void,
+		deps: ConnectionDeps = {},
+	) {
+		this.timings = { ...DEFAULT_TIMINGS, ...deps.timings };
+		this.logger = deps.logger ?? LoggerProxy;
+		this.client = (deps.createClient ?? createDiscordJsClient)(options);
+		this.store = new EntityStore({
+			messagesPerChannel: options.messageCacheSize,
+			messageLifetimeMs: options.messageCacheLifetimeSeconds * 1000,
+		});
+		this.pipeline = new EventPipeline(this.store);
+		this.presence = options.presence;
+		this.client.onPacket((packet) => this.handlePacket(packet));
+		this.client.onReady(() => this.handleReady());
+		this.client.onStatus((change) => this.handleStatus(change));
+	}
+
+	get rest(): REST {
+		return this.client.rest;
+	}
+
+	getState(): ConnectionState {
+		return this.state;
+	}
+
+	isUsable(): boolean {
+		return this.state !== 'failed' && this.state !== 'destroyed';
+	}
+
+	async subscribe(subscriber: Subscriber): Promise<() => void> {
+		const id = this.nextSubscriberId;
+		this.nextSubscriberId += 1;
+		this.subscribers.set(id, subscriber);
+		this.cancelClose();
+		const outcome = await settle(this.ensureReady());
+		if (!outcome.ok) {
+			this.subscribers.delete(id);
+			this.scheduleClose(this.timings.graceMs);
+			throw outcome.error;
+		}
+		let active = true;
+		return () => {
+			if (!active) {
+				return;
+			}
+			active = false;
+			this.subscribers.delete(id);
+			this.scheduleClose(this.timings.graceMs);
+		};
+	}
+
+	/** Keeps the gateway connected (presence, voice, pending Send & Wait) until released. */
+	async acquireLease(): Promise<() => void> {
+		this.leaseCount += 1;
+		this.cancelClose();
+		const outcome = await settle(this.ensureReady());
+		if (!outcome.ok) {
+			this.leaseCount -= 1;
+			this.scheduleClose(this.timings.idleMs);
+			throw outcome.error;
+		}
+		let active = true;
+		return () => {
+			if (!active) {
+				return;
+			}
+			active = false;
+			this.leaseCount -= 1;
+			this.scheduleClose(this.timings.idleMs);
+		};
+	}
+
+	/** Keeps a REST-only connection around for a while after it was last used. */
+	touch(): void {
+		if (this.state === 'idle') {
+			this.scheduleClose(this.timings.idleMs, true);
+		}
+	}
+
+	setPresence(presence: PresenceData): void {
+		this.presence = presence;
+		this.presenceChanged = true;
+		if (this.state === 'ready' || this.state === 'reconnecting') {
+			this.client.setPresence(presence);
+		}
+	}
+
+	async close(): Promise<void> {
+		if (this.state === 'destroyed') {
+			return;
+		}
+		this.state = 'destroyed';
+		this.cancelClose();
+		this.settleReady?.(
+			new DiscordConnectionError(
+				'The Discord connection was closed',
+				'destroyed',
+				'Reactivate the workflow.',
+			),
+		);
+		this.onClosed(this);
+		this.logger.info('Discord gateway connection closed');
+		await this.client.destroy().catch((error: unknown) => {
+			this.logger.warn('Failed to close the Discord client cleanly', {
+				error: describeError(error),
+			});
+		});
+	}
+
+	private ensureReady(): Promise<void> {
+		if (this.fatalError) {
+			return Promise.reject(this.fatalError);
+		}
+		if (this.state === 'destroyed') {
+			return Promise.reject(
+				new DiscordConnectionError(
+					'The Discord connection was closed',
+					'destroyed',
+					'Retry the operation.',
+				),
+			);
+		}
+		if (this.state === 'ready' || this.state === 'reconnecting') {
+			return Promise.resolve();
+		}
+		this.readyPromise ??= this.connect();
+		return this.readyPromise;
+	}
+
+	private connect(): Promise<void> {
+		this.state = 'connecting';
+		return new Promise<void>((resolve, reject) => {
+			const timer = setTimeout(() => {
+				this.settleReady?.(
+					new DiscordConnectionError(
+						'Timed out waiting for the Discord gateway to become ready',
+						'ready-timeout',
+						'Check that n8n can reach gateway.discord.gg and look at https://discordstatus.com.',
+					),
+				);
+			}, this.timings.readyTimeoutMs);
+			this.settleReady = (error) => {
+				clearTimeout(timer);
+				this.settleReady = null;
+				this.readyPromise = null;
+				if (error === undefined) {
+					resolve();
+					return;
+				}
+				if (this.state !== 'destroyed') {
+					this.fail(error);
+				}
+				reject(error);
+			};
+			this.client.login(this.options.token).catch((error: unknown) => {
+				this.settleReady?.(loginError(error));
+			});
+		});
+	}
+
+	private handleReady(): void {
+		if (!this.isUsable()) {
+			return;
+		}
+		this.state = 'ready';
+		this.settleReady?.();
+		if (this.presenceChanged) {
+			this.client.setPresence(this.presence);
+		}
+		this.logger.info('Discord gateway connection ready', { subscribers: this.subscribers.size });
+		this.checkIdentifyBudget();
+	}
+
+	private handleStatus(change: StatusChange): void {
+		if (!this.isUsable()) {
+			return;
+		}
+		const fatal =
+			change.status === 'disconnected' && change.code !== undefined
+				? fatalCloseError(change.code)
+				: undefined;
+		if (fatal) {
+			this.handleFatal(fatal);
+			return;
+		}
+		if (change.status === 'invalidated') {
+			this.handleFatal(
+				new DiscordConnectionError(
+					'Discord invalidated the gateway session',
+					'invalidated',
+					'n8n reactivates the workflow automatically; if this repeats, check the bot token.',
+				),
+			);
+			return;
+		}
+		if (change.status === 'reconnecting' && this.state === 'ready') {
+			this.state = 'reconnecting';
+		}
+		if (
+			(change.status === 'resumed' || change.status === 'ready') &&
+			this.state === 'reconnecting'
+		) {
+			this.state = 'ready';
+		}
+		if (change.status === 'ready' && this.presenceChanged && this.state === 'ready') {
+			this.client.setPresence(this.presence);
+		}
+		this.logger.debug(`Discord gateway status: ${change.status}`, {
+			code: change.code,
+			message: change.message,
+			shardId: change.shardId,
+		});
+		this.dispatchStatus(change);
+	}
+
+	private handleFatal(error: DiscordConnectionError): void {
+		if (this.settleReady) {
+			// Still activating: the subscribe() calls in flight fail with this error.
+			this.settleReady(error);
+			return;
+		}
+		this.fail(error);
+		for (const subscriber of this.subscribers.values()) {
+			try {
+				subscriber.onFatalError(error);
+			} catch (callbackError) {
+				this.logger.error('A Discord trigger failed to handle a fatal connection error', {
+					error: describeError(callbackError),
+				});
+			}
+		}
+	}
+
+	private fail(error: DiscordConnectionError): void {
+		this.fatalError = error;
+		this.state = 'failed';
+		this.cancelClose();
+		this.logger.error(`Discord connection failed: ${error.message}`, { code: error.code });
+		this.onClosed(this);
+		void this.client.destroy().catch((destroyError: unknown) => {
+			this.logger.warn('Failed to close the Discord client cleanly', {
+				error: describeError(destroyError),
+			});
+		});
+	}
+
+	private checkIdentifyBudget(): void {
+		void this.client.fetchSessionStartLimit().then(
+			(limit) => {
+				if (limit.remaining < IDENTIFY_WARNING_THRESHOLD) {
+					this.logger.warn(
+						`Only ${limit.remaining}/${limit.total} Discord gateway logins (IDENTIFY) left before the daily limit resets`,
+						{ resetAfterMs: limit.resetAfterMs },
+					);
+				}
+			},
+			(error: unknown) => {
+				this.logger.debug('Could not read the Discord session start limit', {
+					error: describeError(error),
+				});
+			},
+		);
+	}
+
+	private handlePacket(packet: GatewayDispatchPayload): void {
+		let events: NormalizedEvent[];
+		try {
+			events = this.pipeline.ingest(packet);
+		} catch (error) {
+			this.logger.error('Failed to process a Discord gateway packet', {
+				type: packet.t,
+				error: describeError(error),
+			});
+			return;
+		}
+		for (const event of events) {
+			this.dispatch(event);
+		}
+	}
+
+	private dispatchStatus(change: StatusChange): void {
+		const data: JsonObject = { status: change.status };
+		if (change.code !== undefined) data.code = change.code;
+		if (change.message !== undefined) data.message = change.message;
+		if (change.shardId !== undefined) data.shard_id = change.shardId;
+		this.dispatch({ name: 'connectionStatus', gatewayType: '', data, source: data });
+	}
+
+	private dispatch(event: NormalizedEvent): void {
+		const interested = [...this.subscribers.values()].filter((subscriber) =>
+			subscriber.events.has(event.name),
+		);
+		if (interested.length === 0) {
+			return;
+		}
+		let context: FilterContext;
+		try {
+			context = buildContext(event, this.store);
+		} catch (error) {
+			this.logger.error('Failed to read a Discord event', {
+				event: event.name,
+				error: describeError(error),
+			});
+			return;
+		}
+		for (const subscriber of interested) {
+			try {
+				subscriber.onEvent(event, context);
+			} catch (error) {
+				this.logger.error('A Discord trigger failed to handle an event', {
+					event: event.name,
+					error: describeError(error),
+				});
+			}
+		}
+	}
+
+	private scheduleClose(delayMs: number, restart = false): void {
+		if (!this.isUsable() || this.subscribers.size > 0 || this.leaseCount > 0) {
+			return;
+		}
+		if (this.closeTimer) {
+			if (!restart) {
+				return;
+			}
+			clearTimeout(this.closeTimer);
+		}
+		this.closeTimer = setTimeout(() => {
+			this.closeTimer = null;
+			void this.close();
+		}, delayMs);
+		this.closeTimer.unref();
+	}
+
+	private cancelClose(): void {
+		if (this.closeTimer) {
+			clearTimeout(this.closeTimer);
+			this.closeTimer = null;
+		}
+	}
+}
