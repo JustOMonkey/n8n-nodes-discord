@@ -24,9 +24,9 @@ previous version of edited or deleted messages.
 
 ## Discord Bot Trigger
 
-Choose one of 95 events, grouped by category: messages, members, server, roles, channels, threads,
+Choose one of 98 events, grouped by category: messages, members, server, roles, channels, threads,
 voice, stage, expressions, invites, scheduled events, AutoMod, monetization, bot connection status,
-plus **Raw: Any Gateway Event** for any packet.
+interactions, plus **Raw: Any Gateway Event** for any packet.
 
 Derived events save filtering work: **Member: Role Added / Role Removed / Timed Out / Started
 Boosting / Stopped Boosting / Nickname Changed**, **Voice: Member Joined / Left / Moved Channel**,
@@ -36,6 +36,23 @@ Filters adapt to the selected event: servers, channels (threads and categories i
 roles, bots, webhooks, system messages, DM or server only, content (contains, equals, starts with,
 regular expression), mention of the bot, attachments, emojis, audit log action types, channel types,
 connection statuses, gateway event types. Events caused by the bot itself are ignored by default.
+
+### Buttons, select menus and modals
+
+The **Interaction: Button Clicked / Select Menu Used / Modal Submitted** events receive the
+components of messages sent by the bot.
+
+- **Routing → Rules**: one output per rule on the custom ID — equals, starts with, template
+  (`vote:{choice}:{id}` fills `$json.params.choice` and `$json.params.id`) or regular expression —
+  plus an optional Fallback output. One Yes/No message can drive two different branches.
+- **Acknowledge**: Discord needs an answer within 3 seconds, sent by the bot before the workflow
+  runs — Defer Update (default, silent), Defer Reply, Reply with a message, Show Modal, or Workflow
+  Responds (the workflow answers with the **Interaction** actions; the bot defers automatically
+  after 2.5 seconds otherwise). Rules can override it.
+- Each interaction goes to **one** trigger only: a workflow listening for a test event first, then
+  the most specific rule (equals, template, starts with, regular expression, fallback).
+- User and role filters refuse an interaction with an optional private message (Options → Not
+  Allowed Reply).
 
 ### Output
 
@@ -58,7 +75,8 @@ The **Discord Bot** node appears in the nodes panel together with the trigger, u
 
 | Resource | Operations |
 |---|---|
-| Message | Send (channel, thread or DM), Reply, Forward, Edit, Delete, Delete Many, Get, Get Many, Search, Crosspost, Pin, Unpin, Get Pins, React, Remove Reaction, Get Reaction Users, Suppress Embeds, Remove Attachments, Start Thread, End Poll, Get Poll Voters, Send Typing, Send Voice Message |
+| Message | Send (channel, thread or DM), Reply, Forward, Edit, Delete, Delete Many, Get, Get Many, Search, Crosspost, Pin, Unpin, Get Pins, React, Remove Reaction, Get Reaction Users, Suppress Embeds, Remove Attachments, Start Thread, End Poll, Get Poll Voters, Send Typing, Send Voice Message, Send and Wait |
+| Interaction | Reply, Defer Reply, Defer Update, Update Message, Show Modal, Edit / Get / Delete Reply, Send / Edit / Delete Follow-Up |
 | Bot | Set Presence, Get Bot User, Update Bot Profile, Get Application, Get Gateway Info, Get Connection Status |
 | Utility | Format Mention, Format Timestamp, Format Text, Escape Markdown, Decode Snowflake, Build / Parse Message Link, Calculate Permissions, Build CDN URL (no credential needed) |
 
@@ -73,7 +91,23 @@ The **Discord Bot** node appears in the nodes panel together with the trigger, u
 - Discord limits (40 components, 5 rows, 10 embeds, 6000 embed characters…) are checked before
   sending, with the faulty block named in the error.
 
-Button and select **Custom IDs** are what the Discord Bot Trigger routes on (Phase 2b).
+Button and select **Custom IDs** are what the Discord Bot Trigger routes on. The **Interaction**
+operations default to `$json._interaction` of the trigger item and adapt to what was already
+sent: Reply edits a deferred reply, or sends a follow-up when the interaction was answered.
+
+### Send and Wait
+
+**Message → Send and Wait** sends a message with Approve / Decline buttons, custom buttons, a
+select menu or a form (a button opening a modal), pauses the execution and continues on the
+output of the answer: **Timeout** first, then one output per answer. The answer item has
+`choice`, `label`, `values` (select), `fields` (form), `user` and `member`.
+
+- Only the users and roles listed may answer; others get a private message.
+- After the answer, the buttons are disabled with "✅ answer — by @user", the message is deleted,
+  or left as is.
+- Needs n8n 2.41 or later, in regular mode. The bot must be online to receive the click: the node
+  keeps it connected while it waits, and after a restart of n8n a Discord Bot Trigger must be
+  active on the same bot. Forms are kept in memory and expire with a restart.
 
 Channels, servers and messages can be picked from a list, typed as IDs, or pasted as Discord links
 (right-click → Copy Message Link).
@@ -96,8 +130,8 @@ Channels, servers and messages can be picked from a list, typed as IDs, or paste
 
 ## Roadmap
 
-Interactions (button, select and modal routing in the trigger, Send & Wait), slash commands,
-full REST coverage and voice. See `docs/superpowers/specs/2026-10-01-discord-bot-nodes-design.md`.
+Slash commands and context menus, full REST coverage (channels, members, roles, webhooks…) and
+voice. See `docs/superpowers/specs/2026-10-01-discord-bot-nodes-design.md`.
 
 ## License
 
