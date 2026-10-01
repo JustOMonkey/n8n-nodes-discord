@@ -79,6 +79,8 @@ Test : `GET /users/@me` avec `Authorization: Bot <token>`. L'Application ID est 
 
 ### 3.3 Nodes
 
+> **Modifié par la spec Phase 2 (§3, §9)** : 2 nodes seulement — Discord Bot (actions) et Discord Bot Trigger, qui porte aussi les événements d'interaction, pour une seule entrée « Discord Bot » dans le panneau n8n.
+
 1. **Discord Bot Trigger** (`discordBotTrigger`) — un événement par node, filtres adaptés à l'événement.
 2. **Discord Interaction Trigger** (`discordInteractionTrigger`) — boutons, selects, modals, commandes, autocomplete ; routage par règles vers des sorties nommées ; stratégies d'ACK ; commandes auto-enregistrées.
 3. **Discord Bot** (`discordBot`) — node d'action resource/operation, `usableAsTool: true`.
@@ -160,6 +162,8 @@ Les libellés UI sont en anglais (convention n8n, contrôlée par le linter).
 ## 6. Interactions
 
 ### 6.1 Discord Interaction Trigger
+
+> **Modifié par la spec Phase 2 (§7)** : ces paramètres appartiennent au Discord Bot Trigger pour les événements d'interaction ; voir aussi les sorties de Send and Wait (`Timeout` en premier) et la version minimale de n8n.
 
 - **Portée** : types d'interaction (Button, String / User / Role / Mentionable / Channel Select, Modal Submit, Slash, User Context, Message Context, Autocomplete, Entry Point), serveurs, salons, DM autorisés, utilisateurs / rôles autorisés (option : réponse éphémère « non autorisé » aux autres).
 - **Routage** :
