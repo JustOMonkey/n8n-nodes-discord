@@ -6105,7 +6105,7 @@ Pré-requis fournis par l'utilisateur : un bot de test sur un serveur de test, i
 5. Ajouter un rôle à un membre → une exécution de B, avec `data.role_id`.
 6. Passer A sur **Message: Updated** et éditer un message envoyé après l'activation → `old.content` contient l'ancien texte et `changes` contient `content`.
 7. Sauvegarder A deux fois de suite → aucun nouveau `Discord gateway connection ready` dans les logs.
-8. Cocher **Presence Intent** dans le credential sans l'activer dans le portail, puis réactiver A → l'activation échoue avec « A privileged intent ticked in the credential is not enabled for this bot (close code 4014) » et l'indice vers le portail. Décocher ensuite.
+8. Cocher **Presence Intent** dans le credential sans l'activer dans le portail, puis réactiver A → l'activation échoue avec « A privileged intent ticked in the credential is not enabled for this bot (close code 4014) » et l'indice vers le portail. B et C, qui utilisent le même credential, reçoivent « The Discord credential settings changed », sont réactivés par n8n et échouent de la même façon. Décocher ensuite : les trois workflows se réactivent et le bot se reconnecte une seule fois.
 9. Mettre un faux token → l'activation échoue avec « Discord rejected the bot token (close code 4004) ». Remettre le bon token.
 10. Désactiver les trois workflows → `Discord gateway connection closed` environ 30 s plus tard.
 
