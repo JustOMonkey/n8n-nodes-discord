@@ -1,6 +1,7 @@
 import { DiscordAPIError, Routes } from 'discord.js';
 import type { INodeProperties } from 'n8n-workflow';
 import { DiscordInputError } from '../../../../shared/api/errors';
+import { normalizeChoices } from '../../../../shared/commands/autocomplete';
 import { buildMessage } from '../../../../shared/builders/message/build';
 import { messageProperties } from '../../../../shared/builders/message/description';
 import { readMessageInput } from '../../../../shared/builders/message/read';
@@ -10,6 +11,7 @@ import { flag, text } from '../../../../shared/builders/params';
 import type { RestLike } from '../../../../shared/connection/client';
 import { getString, isJsonObject } from '../../../../shared/events/json';
 import {
+	autocompleteResponse,
 	deferReplyResponse,
 	deferUpdateResponse,
 	deleteFollowUp,
@@ -323,6 +325,48 @@ const showModal = operation(
 	},
 );
 
+const autocompleteChoices = operation(
+	'autocompleteChoices',
+	'Autocomplete Choices',
+	'Answer an autocomplete with choices',
+	'Send the suggestions for the option the user is typing; they must arrive within about 3 seconds',
+	[
+		{
+			displayName: 'Choices',
+			name: 'choices',
+			type: 'json',
+			default: '={{ $json.choices ?? [] }}',
+			description:
+				'Array of strings, numbers or { "name": …, "value": … } pairs; the first 25 are sent',
+		},
+	],
+	async (context, itemIndex, ref) => {
+		const choices = normalizeChoices(context.getNodeParameter('choices', itemIndex, []));
+		if (ref.record !== undefined && ref.record.kind !== 'autocomplete') {
+			throw new DiscordInputError(
+				'Autocomplete Choices only answers autocomplete interactions',
+				'Use it on the Autocomplete output of a slash command trigger',
+			);
+		}
+		if (!claimFirstAnswer(context, ref, 'autocompleted')) {
+			throw new DiscordInputError(
+				`The autocomplete was already answered (${currentState(context, ref)})`,
+				'Discord needs the choices within about 3 seconds; the trigger sends an empty list after 2.5 seconds',
+			);
+		}
+		await context.withRest(
+			async (rest) =>
+				await sendInteractionResponse(
+					rest,
+					ref.id,
+					ref.token,
+					autocompleteResponse(choices),
+				),
+		);
+		return acknowledged(ref, 'autocomplete');
+	},
+);
+
 const editReply = operation(
 	'editReply',
 	'Edit Reply',
@@ -436,6 +480,7 @@ export const interactionResource: ResourceDefinition = {
 		deferReply,
 		deferUpdate,
 		updateMessage,
+		autocompleteChoices,
 		showModal,
 		editReply,
 		getReply,

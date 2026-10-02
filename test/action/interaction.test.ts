@@ -42,12 +42,13 @@ async function run(
 const routes = (rest: FakeRest) => rest.calls.map((call) => `${call.method} ${call.route}`);
 
 describe('interaction resource', () => {
-	it('lists the 11 operations of the spec', () => {
+	it('lists the 12 operations (the 11 of the spec plus Autocomplete Choices)', () => {
 		expect(interactionResource.operations.map((candidate) => candidate.value)).toEqual([
 			'reply',
 			'deferReply',
 			'deferUpdate',
 			'updateMessage',
+			'autocompleteChoices',
 			'showModal',
 			'editReply',
 			'getReply',
@@ -180,5 +181,71 @@ describe('interaction resource', () => {
 		finish();
 		await running;
 		expect(routes(rest)).toEqual([`POST ${FOLLOW_UP}`]);
+	});
+});
+
+describe('Autocomplete Choices', () => {
+	const ANSWER = { interactionId: 'i1', interactionToken: CODE, applicationId: 'app' };
+	const callback = `/interactions/i1/${CODE}/callback`;
+
+	function autocompleteOperation() {
+		const found = interactionResource.operations.find((entry) => entry.value === 'autocompleteChoices');
+		if (found === undefined) throw new Error('missing operation');
+		return found;
+	}
+
+	it('answers with the choices and records the answer', async () => {
+		const rest = new FakeRest();
+		const store = new InteractionStateStore();
+		store.add({ id: 'i1', token: CODE, applicationId: 'app', kind: 'autocomplete' });
+		const context = fakeContext(
+			{ ...ANSWER, choices: [{ name: 'Dark', value: 'dark' }, 'light'] },
+			{ rest, interactions: store },
+		);
+		expect(await autocompleteOperation().execute(context, 0)).toEqual({
+			json: { success: true, interaction_id: 'i1', response: 'autocomplete' },
+		});
+		expect(rest.calls).toEqual([
+			{
+				method: 'POST',
+				route: callback,
+				body: {
+					type: 8,
+					data: {
+						choices: [
+							{ name: 'Dark', value: 'dark' },
+							{ name: 'light', value: 'light' },
+						],
+					},
+				},
+			},
+		]);
+		expect(store.get('i1')?.ack).toBe('autocompleted');
+	});
+
+	it('fails with an explicit error when the empty list was already sent', async () => {
+		const rest = new FakeRest();
+		const store = new InteractionStateStore();
+		store.add({ id: 'i1', token: CODE, applicationId: 'app', kind: 'autocomplete' });
+		store.tryAcknowledge('i1', 'autocompleted');
+		const context = fakeContext({ ...ANSWER, choices: ['a'] }, { rest, interactions: store });
+		await expect(autocompleteOperation().execute(context, 0)).rejects.toThrow(/already answered/);
+		expect(rest.calls).toEqual([]);
+	});
+
+	it('refuses an interaction that is not an autocomplete', async () => {
+		const store = new InteractionStateStore();
+		store.add({ id: 'i1', token: CODE, applicationId: 'app', kind: 'button' });
+		const context = fakeContext({ ...ANSWER, choices: ['a'] }, { interactions: store });
+		await expect(autocompleteOperation().execute(context, 0)).rejects.toThrow(
+			/only answers autocomplete/,
+		);
+	});
+
+	it('sends the answer for an interaction missing from the store', async () => {
+		const rest = new FakeRest();
+		const context = fakeContext({ ...ANSWER, choices: ['a'] }, { rest });
+		await autocompleteOperation().execute(context, 0);
+		expect(rest.calls).toHaveLength(1);
 	});
 });
