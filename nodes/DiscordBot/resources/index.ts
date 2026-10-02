@@ -2,6 +2,7 @@ import type { ResourceDefinition } from '../types';
 import { botResource } from './bot';
 import { commandResource } from './command';
 import { interactionResource } from './interaction';
+import { memberResource } from './member';
 import { messageResource } from './message';
 import { roleResource } from './role';
 import { userResource } from './user';
@@ -12,6 +13,7 @@ export const RESOURCES: readonly ResourceDefinition[] = [
 	botResource,
 	commandResource,
 	interactionResource,
+	memberResource,
 	messageResource,
 	roleResource,
 	userResource,
