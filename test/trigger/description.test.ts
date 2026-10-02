@@ -91,7 +91,7 @@ describe('interaction parameters', () => {
 			ack: ['reply'],
 		});
 		expect(property('modalFields')?.displayOptions?.show).toMatchObject({
-			event: ['buttonClick', 'selectMenu', 'slashCommand', 'userCommand', 'messageCommand'],
+			event: ['buttonClick', 'selectMenu'],
 			ack: ['modal'],
 		});
 	});
