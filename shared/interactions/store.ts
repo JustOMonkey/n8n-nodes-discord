@@ -7,6 +7,7 @@ export type AckState =
 	| 'replied'
 	| 'updated'
 	| 'modal'
+	| 'autocompleted'
 	| 'failed';
 
 export interface InteractionRecord {

@@ -1,5 +1,6 @@
 import { InteractionResponseType, MessageFlags, Routes, type RawFile } from 'discord.js';
 import type { BuiltMessage } from '../builders/message/types';
+import type { Choice } from '../commands/definition';
 import type { RestLike } from '../connection/client';
 import { isJsonObject, type JsonObject } from '../events/json';
 
@@ -45,6 +46,13 @@ export function updateResponse(message: JsonObject): JsonObject {
 
 export function modalResponse(modal: JsonObject): JsonObject {
 	return { type: InteractionResponseType.Modal, data: modal };
+}
+
+export function autocompleteResponse(choices: readonly Choice[]): JsonObject {
+	return {
+		type: InteractionResponseType.ApplicationCommandAutocompleteResult,
+		data: { choices: [...choices] },
+	};
 }
 
 /** First answer to an interaction; the interaction token authenticates it, not the bot token. */
