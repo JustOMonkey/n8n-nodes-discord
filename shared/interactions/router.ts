@@ -1,15 +1,23 @@
 import type { RawFile } from 'discord.js';
 import type { BuiltMessage } from '../builders/message/types';
+import type { Choice } from '../commands/definition';
 import type { RestLike } from '../connection/client';
 import type { ConnectionLogger } from '../connection/DiscordConnection';
 import { describeError } from '../connection/errors';
 import type { FilterContext } from '../events/context';
 import { getString, isJsonObject, type JsonObject } from '../events/json';
 import type { NormalizedEvent } from '../events/types';
-import { interactionCustomId, interactionKind } from './payload';
+import {
+	interactionKind,
+	interactionRouteKey,
+	isCommandKind,
+	isComponentKind,
+	type InteractionKind,
+} from './payload';
 import {
 	deferReplyResponse,
 	deferUpdateResponse,
+	autocompleteResponse,
 	modalResponse,
 	replyResponse,
 	sendInteractionResponse,
@@ -24,7 +32,9 @@ export type AckPlan =
 	| { type: 'deferReply'; ephemeral: boolean }
 	| { type: 'reply'; message: BuiltMessage; ephemeral: boolean }
 	| { type: 'modal'; modal: JsonObject }
-	| { type: 'workflow'; afterMs: number; then: DeferKind };
+	| { type: 'workflow'; afterMs: number; then: DeferKind }
+	| { type: 'autocomplete'; choices: Choice[] }
+	| { type: 'autocompleteWorkflow'; afterMs: number };
 
 export interface InteractionDelivery {
 	readonly event: NormalizedEvent;
@@ -40,12 +50,13 @@ export interface InteractionClaim {
 	readonly testMode: boolean;
 	/** Server, channel and DM filters. */
 	inScope(context: FilterContext): boolean;
-	match(customId: string): RouteMatch | undefined;
+	/** `key` is the custom ID of a component or the path of a command (`config set`). */
+	match(key: string, kind: InteractionKind): RouteMatch | undefined;
 	/** User and role filters: claimed but refused interactions get the not-allowed reply. */
 	allowed(context: FilterContext): boolean;
 	readonly notAllowedReply?: string;
 	/** Acknowledgement sent to Discord before the workflow runs. */
-	ackFor(match: RouteMatch): AckPlan;
+	ackFor(match: RouteMatch, interaction: JsonObject): AckPlan;
 	deliver(delivery: InteractionDelivery): void;
 }
 
@@ -94,19 +105,24 @@ export class InteractionRouter {
 		candidates: readonly ClaimCandidate[],
 	): Promise<void> {
 		const interaction = event.data;
-		const customId = interactionCustomId(interaction) ?? '';
-		if (customId.startsWith(RESERVED_PREFIX)) {
+		const kind = interactionKind(interaction);
+		const key = interactionRouteKey(interaction) ?? '';
+		if (isComponentKind(kind) && key.startsWith(RESERVED_PREFIX)) {
 			if (this.reserved) {
-				await this.reserved(interaction, customId);
+				await this.reserved(interaction, key);
 			} else {
-				this.logger.debug('Ignoring a Send and Wait interaction without handler', { customId });
+				this.logger.debug('Ignoring a Send and Wait interaction without handler', { customId: key });
 			}
 			return;
 		}
-		const owner = this.elect(customId, context, candidates);
+		if (kind === undefined) {
+			this.logger.debug('Ignoring an interaction of an unsupported type', { event: event.name });
+			return;
+		}
+		const owner = this.elect(key, kind, context, candidates);
 		if (owner === undefined) {
 			this.logger.debug('No Discord Bot Trigger claimed this interaction', {
-				customId,
+				customId: key,
 				event: event.name,
 			});
 			return;
@@ -116,7 +132,10 @@ export class InteractionRouter {
 			return;
 		}
 		if (!owner.claim.allowed(context)) {
-			if (owner.claim.notAllowedReply) {
+			if (kind === 'autocomplete') {
+				// Discord only accepts a list of choices as the answer to an autocomplete.
+				await this.answer(record, 'autocompleted', autocompleteResponse([]));
+			} else if (owner.claim.notAllowedReply) {
 				await this.answer(
 					record,
 					'replied',
@@ -128,7 +147,15 @@ export class InteractionRouter {
 			}
 			return;
 		}
-		const ack = await this.acknowledge(record, owner.claim.ackFor(owner.match), interaction);
+		const ack = await this.acknowledge(
+			record,
+			owner.claim.ackFor(owner.match, interaction),
+			interaction,
+		);
+		if (kind === 'autocomplete' && ack === 'autocompleted') {
+			// Static choices were answered: there is nothing for a workflow to do.
+			return;
+		}
 		owner.claim.deliver({
 			event,
 			context,
@@ -146,7 +173,8 @@ export class InteractionRouter {
 	}
 
 	private elect(
-		customId: string,
+		key: string,
+		kind: InteractionKind,
 		context: FilterContext,
 		candidates: readonly ClaimCandidate[],
 	): Owner | undefined {
@@ -155,7 +183,7 @@ export class InteractionRouter {
 			if (!claim.inScope(context)) {
 				continue;
 			}
-			const match = claim.match(customId);
+			const match = claim.match(key, kind);
 			if (match !== undefined) {
 				owners.push({ id, claim, match });
 			}
@@ -173,20 +201,20 @@ export class InteractionRouter {
 			first.claim.testMode === second.claim.testMode &&
 			first.match.rank === second.match.rank
 		) {
-			this.warnOverlap(first.id, second.id, customId);
+			this.warnOverlap(first.id, second.id, key);
 		}
 		return first;
 	}
 
-	private warnOverlap(first: number, second: number, customId: string): void {
-		const key = `${first}:${second}`;
-		if (this.warnedOverlaps.has(key)) {
+	private warnOverlap(first: number, second: number, key: string): void {
+		const pair = `${first}:${second}`;
+		if (this.warnedOverlaps.has(pair)) {
 			return;
 		}
-		this.warnedOverlaps.add(key);
+		this.warnedOverlaps.add(pair);
 		this.logger.warn(
 			'Two Discord Bot Triggers claim the same interactions with equally specific rules; the first activated one receives them',
-			{ customId },
+			{ customId: key },
 		);
 	}
 
@@ -237,8 +265,9 @@ export class InteractionRouter {
 	): Promise<AckState> {
 		switch (plan.type) {
 			case 'deferUpdate':
-				// A modal opened from a slash command has no message to update.
-				return record.kind === 'modal' && !isJsonObject(interaction.message)
+				// A modal opened from a command and a command itself have no message to update.
+				return (record.kind === 'modal' && !isJsonObject(interaction.message)) ||
+					isCommandKind(record.kind)
 					? await this.answer(record, 'deferred_reply', deferReplyResponse(true))
 					: await this.answer(record, 'deferred_update', deferUpdateResponse());
 			case 'deferReply':
@@ -258,6 +287,17 @@ export class InteractionRouter {
 					return await this.answer(record, 'deferred_reply', deferReplyResponse(true));
 				}
 				return await this.answer(record, 'modal', modalResponse(plan.modal));
+			case 'autocomplete':
+				return await this.answer(record, 'autocompleted', autocompleteResponse(plan.choices));
+			case 'autocompleteWorkflow': {
+				const timer = setTimeout(() => {
+					this.timers.delete(timer);
+					void this.answer(record, 'autocompleted', autocompleteResponse([]));
+				}, plan.afterMs);
+				timer.unref();
+				this.timers.add(timer);
+				return 'pending';
+			}
 			case 'workflow': {
 				const timer = setTimeout(() => {
 					this.timers.delete(timer);
