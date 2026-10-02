@@ -69,15 +69,15 @@ describe('Discord Bot Trigger description', () => {
 	});
 });
 
-const INTERACTION_EVENTS = ['buttonClick', 'selectMenu', 'modalSubmit'];
+const COMPONENT_EVENTS = ['buttonClick', 'selectMenu', 'modalSubmit'];
+const INTERACTION_EVENTS = [...COMPONENT_EVENTS, 'slashCommand', 'userCommand', 'messageCommand'];
 const optionValues = (properties: INodeProperties | undefined) =>
 	((properties?.options ?? []) as INodePropertyOptions[]).map((option) => option.value);
 
 describe('interaction parameters', () => {
 	it('shows routing and acknowledgement only for interaction events', () => {
-		for (const name of ['routing', 'ack']) {
-			expect(property(name)?.displayOptions?.show?.event).toEqual(INTERACTION_EVENTS);
-		}
+		expect(property('routing')?.displayOptions?.show?.event).toEqual(INTERACTION_EVENTS);
+		expect(property('ack')?.displayOptions?.show?.event).toEqual(INTERACTION_EVENTS);
 		expect(property('rules')?.displayOptions?.show).toMatchObject({
 			event: INTERACTION_EVENTS,
 			routing: ['rules'],
@@ -91,7 +91,7 @@ describe('interaction parameters', () => {
 			ack: ['reply'],
 		});
 		expect(property('modalFields')?.displayOptions?.show).toMatchObject({
-			event: ['buttonClick', 'selectMenu'],
+			event: ['buttonClick', 'selectMenu', 'slashCommand', 'userCommand', 'messageCommand'],
 			ack: ['modal'],
 		});
 	});

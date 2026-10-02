@@ -3,7 +3,7 @@ import { interactionEventName } from '../../interactions/payload';
 import { toJson } from '../json';
 import { created, type HandlerMap } from './helpers';
 
-/** Component and modal interactions; commands and autocomplete stay raw-only until Phase 3. */
+/** Component, modal, command and autocomplete interactions; other types stay raw-only. */
 export const interactionHandlers: HandlerMap = {
 	[GatewayDispatchEvents.InteractionCreate]: (packet) => {
 		const interaction = toJson(packet.d);

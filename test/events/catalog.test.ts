@@ -19,10 +19,10 @@ describe('EVENT_CATALOG', () => {
 		}
 	});
 
-	it('defines 98 events with unique names and labels', () => {
-		expect(EVENT_CATALOG).toHaveLength(98);
-		expect(new Set(EVENT_CATALOG.map((definition) => definition.name)).size).toBe(98);
-		expect(new Set(EVENT_CATALOG.map((definition) => definition.displayName)).size).toBe(98);
+	it('defines 101 events with unique names and labels', () => {
+		expect(EVENT_CATALOG).toHaveLength(101);
+		expect(new Set(EVENT_CATALOG.map((definition) => definition.name)).size).toBe(101);
+		expect(new Set(EVENT_CATALOG.map((definition) => definition.displayName)).size).toBe(101);
 	});
 
 	it('prefixes every label with its category', () => {

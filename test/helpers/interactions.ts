@@ -68,6 +68,61 @@ export function modalInteraction(
 	});
 }
 
+export function slashInteraction(
+	name: string,
+	options: object[] = [],
+	overrides: object = {},
+): Fixture {
+	return base({ type: 2, data: { id: 'cmd1', name, type: 1, options, resolved: {} }, ...overrides });
+}
+
+export function autocompleteInteraction(
+	name: string,
+	options: object[],
+	overrides: object = {},
+): Fixture {
+	return base({ type: 4, data: { id: 'cmd1', name, type: 1, options }, ...overrides });
+}
+
+export function userCommandInteraction(
+	name: string,
+	targetId = 'u2',
+	overrides: object = {},
+): Fixture {
+	return base({
+		type: 2,
+		data: {
+			id: 'cmd2',
+			name,
+			type: 2,
+			target_id: targetId,
+			resolved: {
+				users: { [targetId]: { id: targetId, username: 'bob' } },
+				members: { [targetId]: { roles: [] } },
+			},
+		},
+		...overrides,
+	});
+}
+
+export function messageCommandInteraction(
+	name: string,
+	targetId = 'm9',
+	overrides: object = {},
+): Fixture {
+	return base({
+		type: 2,
+		data: {
+			id: 'cmd3',
+			name,
+			type: 3,
+			target_id: targetId,
+			resolved: { messages: { [targetId]: { id: targetId, content: 'hello' } } },
+		},
+		...overrides,
+	});
+}
+
 export function interactionPacket(interaction: object): GatewayDispatchPayload {
 	return packet('INTERACTION_CREATE', interaction);
 }

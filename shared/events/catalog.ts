@@ -884,6 +884,30 @@ export const EVENT_CATALOG: readonly EventDefinition[] = [
 		[],
 		INTERACTION_FILTERS,
 	),
+	event(
+		'slashCommand',
+		'Command: Slash',
+		'A user used a slash command of the bot, or is typing an autocomplete option of it',
+		[G.InteractionCreate],
+		[],
+		INTERACTION_FILTERS,
+	),
+	event(
+		'userCommand',
+		'Command: User Context',
+		'A user used a user context menu command of the bot',
+		[G.InteractionCreate],
+		[],
+		INTERACTION_FILTERS,
+	),
+	event(
+		'messageCommand',
+		'Command: Message Context',
+		'A user used a message context menu command of the bot',
+		[G.InteractionCreate],
+		[],
+		INTERACTION_FILTERS,
+	),
 	// Raw
 	event(
 		'raw',

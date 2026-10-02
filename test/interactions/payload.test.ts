@@ -28,9 +28,11 @@ describe('interaction events', () => {
 		expect(interactionEventName(modalInteraction('form', []))).toBe('modalSubmit');
 	});
 
-	it('leaves commands and autocomplete to the raw event', () => {
-		expect(interactionEventName({ type: 2, data: { name: 'ping' } })).toBeUndefined();
-		expect(interactionEventName({ type: 4, data: { name: 'ping' } })).toBeUndefined();
+	it('names command and autocomplete events and leaves other types to the raw event', () => {
+		expect(interactionEventName({ type: 2, data: { name: 'ping' } })).toBe('slashCommand');
+		expect(interactionEventName({ type: 4, data: { name: 'ping' } })).toBe('slashCommand');
+		expect(interactionEventName({ type: 2, data: { name: 'ping', type: 4 } })).toBeUndefined();
+		expect(interactionEventName({ type: 1 })).toBeUndefined();
 		expect(isInteractionEvent('buttonClick')).toBe(true);
 		expect(isInteractionEvent('messageCreate')).toBe(false);
 	});
@@ -73,6 +75,10 @@ describe('interactionItem', () => {
 			event: 'buttonClick',
 			type: 'button',
 			custom_id: 'vote:yes:42',
+			command: null,
+			options: {},
+			focused: null,
+			target: null,
 			params: { choice: 'yes', id: '42' },
 			values: [],
 			fields: {},
@@ -128,6 +134,8 @@ describe('pipeline', () => {
 		const command = pipeline.ingest(
 			interactionPacket({ type: 2, id: 'c', data: { name: 'ping' } }),
 		);
-		expect(command.map((event) => event.name)).toEqual(['raw']);
+		expect(command.map((event) => event.name)).toEqual(['slashCommand', 'raw']);
+		const ping = pipeline.ingest(interactionPacket({ type: 1, id: 'p' }));
+		expect(ping.map((event) => event.name)).toEqual(['raw']);
 	});
 });
