@@ -358,10 +358,12 @@ function extractSources(
 	return options.map((option) => {
 		const name = String(option.name);
 		if (option.type === OptionType.Subcommand || option.type === OptionType.SubcommandGroup) {
-			return {
-				...option,
-				options: extractSources(objects(option.options), `${path} ${name}`, sources),
-			};
+			return option.options === undefined
+				? option
+				: {
+						...option,
+						options: extractSources(objects(option.options), `${path} ${name}`, sources),
+					};
 		}
 		const raw = option[SUGGESTIONS];
 		const where = `Option "${name}"`;
