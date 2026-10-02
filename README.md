@@ -24,9 +24,9 @@ previous version of edited or deleted messages.
 
 ## Discord Bot Trigger
 
-Choose one of 98 events, grouped by category: messages, members, server, roles, channels, threads,
+Choose one of 101 events, grouped by category: messages, members, server, roles, channels, threads,
 voice, stage, expressions, invites, scheduled events, AutoMod, monetization, bot connection status,
-interactions, plus **Raw: Any Gateway Event** for any packet.
+interactions, commands, plus **Raw: Any Gateway Event** for any packet.
 
 Derived events save filtering work: **Member: Role Added / Role Removed / Timed Out / Started
 Boosting / Stopped Boosting / Nickname Changed**, **Voice: Member Joined / Left / Moved Channel**,
@@ -54,6 +54,34 @@ components of messages sent by the bot.
 - User and role filters refuse an interaction with an optional private message (Options → Not
   Allowed Reply).
 
+### Commands
+
+The **Command: Slash / User Context / Message Context** events handle the application commands of
+the bot. One trigger handles one command.
+
+- **Register Command** creates or updates the command when the workflow is activated: the trigger
+  compares it with the one on Discord and sends it only if it changed. If Discord refuses the
+  definition, the activation fails with Discord's message. **Existing Command** registers nothing and
+  only routes the command you name.
+- Define flat options (text, number, user, channel, role, attachment…) in the editor, with choices,
+  limits and autocomplete. Switch **Options Mode** to JSON for subcommands and groups (Discord option
+  objects); add `n8n_suggestions` to an autocomplete option for static suggestions.
+- **Scope**: global (takes a moment to appear) or a list of servers (instant). **Delete on
+  Deactivation** removes the command from Discord when the workflow stops; it is off by default, and
+  saving a workflow also deactivates it.
+- **Routing → Rules** match the command path (`config set`), like custom IDs for buttons. The default
+  **Acknowledge** is Defer Reply; Show Modal opens a form whose submission arrives through an
+  **Interaction: Modal Submitted** trigger.
+- **Autocomplete**: suggestions written in the option are filtered by the bot as the user types.
+  Options without suggestions need **Autocomplete Output**: they go to an extra output and the
+  workflow answers with **Interaction → Autocomplete Choices**. After 2.5 seconds without an answer the
+  bot sends an empty list.
+- The item has `command` (`name`, `path`, `id`), flat `options`, `focused` (autocomplete) and
+  `target` (the user, member or message of a context menu command).
+
+For Discord to send interactions to the bot, leave **Interactions Endpoint URL** empty in the Developer
+Portal.
+
 ### Output
 
 Data follows the [Discord API format](https://discord.com/developers/docs) (snake_case):
@@ -76,7 +104,8 @@ The **Discord Bot** node appears in the nodes panel together with the trigger, u
 | Resource | Operations |
 |---|---|
 | Message | Send (channel, thread or DM), Reply, Forward, Edit, Delete, Delete Many, Get, Get Many, Search, Crosspost, Pin, Unpin, Get Pins, React, Remove Reaction, Get Reaction Users, Suppress Embeds, Remove Attachments, Start Thread, End Poll, Get Poll Voters, Send Typing, Send Voice Message, Send and Wait |
-| Interaction | Reply, Defer Reply, Defer Update, Update Message, Show Modal, Edit / Get / Delete Reply, Send / Edit / Delete Follow-Up |
+| Command | Create, Edit, Get, Get Many, Delete, Overwrite All (global or one server) |
+| Interaction | Reply, Defer Reply, Defer Update, Update Message, Autocomplete Choices, Show Modal, Edit / Get / Delete Reply, Send / Edit / Delete Follow-Up |
 | Bot | Set Presence, Get Bot User, Update Bot Profile, Get Application, Get Gateway Info, Get Connection Status |
 | Utility | Format Mention, Format Timestamp, Format Text, Escape Markdown, Decode Snowflake, Build / Parse Message Link, Calculate Permissions, Build CDN URL (no credential needed) |
 
@@ -132,8 +161,8 @@ Channels, servers and messages can be picked from a list, typed as IDs, or paste
 
 ## Roadmap
 
-Slash commands and context menus, full REST coverage (channels, members, roles, webhooks…) and
-voice. See `docs/superpowers/specs/2026-10-01-discord-bot-nodes-design.md`.
+Full REST coverage (channels, members, roles, webhooks…) and
+voice; Launch Activity and Entry Point commands are postponed. See `docs/superpowers/specs/2026-10-01-discord-bot-nodes-design.md`.
 
 ## License
 

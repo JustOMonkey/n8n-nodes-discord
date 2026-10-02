@@ -199,6 +199,8 @@ Les libellés UI sont en anglais (convention n8n, contrôlée par le linter).
 
 ### 6.2 Commandes auto-enregistrées (Phase 3)
 
+> **Modifié par la spec Phase 3** : une commande par trigger ; un échec d'enregistrement fait échouer l'activation.
+
 - Actives si Slash ou Context est coché. Définition dans le trigger : nom, description, options (UI ou JSON pour sous-commandes imbriquées), `default_member_permissions`, `contexts`, `integration_types`, NSFW, localisations. Portée : globale ou liste de serveurs.
 - À l'activation : fetch des commandes existantes, comparaison profonde, **POST uniquement si la définition a changé**.
 - Suppression à la désactivation : option, **désactivée par défaut**.
@@ -208,7 +210,7 @@ Les libellés UI sont en anglais (convention n8n, contrôlée par le linter).
 ### 6.3 Action « Interaction → Respond »
 
 - Champs `Interaction ID` / `Token` avec valeurs par défaut `={{ $json._interaction.id }}` / `={{ $json._interaction.token }}`.
-- Opérations : Reply, Defer Reply, Defer Update, Update Message, Show Modal, Autocomplete Choices, Edit / Delete / Get Reply, Follow-up Send / Edit / Delete, Launch Activity.
+- Opérations : Reply, Defer Reply, Defer Update, Update Message, Show Modal, Autocomplete Choices, Edit / Delete / Get Reply, Follow-up Send / Edit / Delete (Launch Activity reporté, voir spec Phase 3).
 - **Adaptation automatique** (défaut : activée) selon le store : Reply après un defer → `editReply` ; Update après `deferUpdate` → édition de `@original` ; Show Modal après un ACK → erreur explicite. Interaction absente du store → REST via le token (valide 15 min).
 
 ### 6.4 Action « Message → Send and Wait »

@@ -59,7 +59,7 @@ Paramètres (affichés seulement pour ces événements) :
 - **Routing** : `Single output` | `Rules` ; règle = chemin (`config set`), opérateur (`equals`, `starts with`, `template`, `regex`), surcharge d'ACK ; sortie `Fallback`. Réutilise `rules.ts`.
 - **Acknowledge** : défaut **Defer reply** ; mêmes stratégies que la Phase 2, dont **Show modal**.
 - Filtres serveur, salon, utilisateur, rôle, DM et réponse « non autorisé » inchangés.
-- **Sortie `Autocomplete`** : ajoutée seulement si au moins une option est en mode « le workflow répond ».
+- **Autocomplete Output** (interrupteur du trigger, slash seulement) : ajoute une sortie `Autocomplete`. Une option d'autocomplete sans suggestions statiques exige cet interrupteur, sinon l'activation échoue.
 
 ## 5. Flux
 
@@ -86,13 +86,13 @@ Paramètres (affichés seulement pour ces événements) :
   "resolved": {}, "target": null }
 ```
 
-`options` est aplati (les noms de sous-commande et de groupe n'apparaissent que dans `command.path`). Pour un menu contextuel, `target` contient l'utilisateur (ou le membre) ou le message pris dans `resolved`.
+`options` est aplati (les noms de sous-commande et de groupe n'apparaissent que dans `command.path`). Pour un menu contextuel, `target` est un objet `{ id, user, member, message }` pris dans `resolved` (les champs non pertinents valent `null`).
 
 ### 5.3 Autocomplete
 
 1. Interaction de type 4 : le routeur lit l'option ciblée et la valeur partielle.
 2. Option **statique** : filtrage insensible à la casse (début de mot d'abord, puis contient), 25 résultats au plus, réponse de type 8, aucune exécution.
-3. Option **workflow** : l'interaction part vers la sortie `Autocomplete` avec `focused: { name, value }` et `options` (valeurs déjà saisies). Le workflow répond par Interaction → Respond → Autocomplete Choices. Sans réponse après 2,5 s, le routeur envoie une liste vide.
+3. Option **workflow** (sans suggestions statiques, avec l'interrupteur Autocomplete Output) : l'interaction part vers la sortie `Autocomplete` avec `focused: { name, value }` et `options` (valeurs déjà saisies). Le workflow répond par Interaction → Respond → Autocomplete Choices. Sans réponse après 2,5 s, le routeur envoie une liste vide.
 
 ## 6. Ressource Command (node Discord Bot)
 
@@ -108,6 +108,7 @@ Interaction → Respond gagne l'opération **Autocomplete Choices** (absente de 
 | JSON invalide ou type d'option inconnu | même erreur, avec le chemin JSON (`options[1].choices[3].name`) |
 | Enregistrement refusé (50035, 403, 404) | l'activation échoue avec le message de Discord ; le 50035 garde le chemin du champ |
 | 429 ou limite de 200 créations par jour | l'activation échoue avec le délai indiqué ; la comparaison profonde rend le cas rare |
+| Option d'autocomplete sans suggestions et sans Autocomplete Output | l'activation échoue |
 | Autocomplete statique sans résultat | liste vide (autorisée par Discord) |
 | Réponse d'autocomplete en échec (3 s dépassées, interaction inconnue) | log `warn`, sans erreur de workflow |
 | Commande qu'aucun trigger ne revendique | ignorée (log `debug`) ; Discord affiche « L'application n'a pas répondu » |
