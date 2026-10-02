@@ -131,14 +131,18 @@ export function jsonField(
 	shape: 'array' | 'object',
 	description?: string,
 ): BodyField {
+	const property: INodeProperties = {
+		displayName,
+		name,
+		type: 'json',
+		default: '{}',
+		...(description === undefined ? {} : { description }),
+	};
+	if (shape === 'array') {
+		property.default = '[]';
+	}
 	return {
-		property: {
-			displayName,
-			name,
-			type: 'json',
-			default: shape === 'array' ? '[]' : '{}',
-			...(description === undefined ? {} : { description }),
-		},
+		property,
 		write: (body, value) => {
 			const parsed = parseJsonValue(value, displayName);
 			const valid = shape === 'array' ? Array.isArray(parsed) : isJsonObject(parsed);

@@ -109,7 +109,27 @@ The **Discord Bot** node appears in the nodes panel together with the trigger, u
 | Command | Create, Edit, Get, Get Many, Delete, Overwrite All (global or one server) |
 | Interaction | Reply, Defer Reply, Defer Update, Update Message, Autocomplete Choices, Show Modal, Edit / Get / Delete Reply, Send / Edit / Delete Follow-Up |
 | Bot | Set Presence, Get Bot User, Update Bot Profile, Get Application, Get Gateway Info, Get Connection Status |
+| Server | Get, Get Many, Get Preview, Update, Set MFA Level, Leave, Delete, Update Incident Actions, Get Audit Log, Get Many Integrations, Delete Integration, Get Vanity URL, Get Voice Regions, Get / Update Widget (and Settings), Get Widget Image, Get / Update Onboarding, Get / Update Welcome Screen, Get Prune Count, Prune, Get Many / Create / Sync / Update / Delete Template |
+| Member | Get, Get Many, Search, Update, Update Bot Profile (in one server), Add / Remove / Set Roles, Disconnect From Voice, Kick, Ban, Bulk Ban, Unban, Get Ban, Get Many Bans, Timeout, Remove Timeout, Add to Server |
+| Role | Create, Get, Get Many, Update, Delete, Reposition, Get Member Counts |
+| User | Get, Get Current, Create DM |
 | Utility | Format Mention, Format Timestamp, Format Text, Escape Markdown, Decode Snowflake, Build / Parse Message Link, Calculate Permissions, Build CDN URL (no credential needed) |
+
+### Servers, members, roles and users
+
+These resources use the REST API only: they work without the Gateway.
+
+- **Reason** on the operations that write to the audit log appears in the server's audit log.
+- **Update Fields**: only the fields you add are sent. An added field left empty clears the value
+  where Discord allows it (nickname, icon, AFK channel…). **Additional Body (JSON)** adds any other
+  field of the Discord request.
+- Images (icon, avatar, banner) take a binary property name, an image URL or a data URI (PNG, JPEG,
+  GIF or WebP, checked by content). An image URL is downloaded by your n8n server, like any other
+  URL you give to a node.
+- Listing members needs the **Server Members** intent; the member picker shows an empty list without it.
+- Every resource opens on **Get** (or **Get Many**), so a new node never starts on a write operation.
+- To send a direct message, use **User → Create DM**, then **Message → Send**, or **Message → Send** with
+  *Send To: User*.
 
 ### Building messages
 
@@ -163,8 +183,8 @@ Channels, servers and messages can be picked from a list, typed as IDs, or paste
 
 ## Roadmap
 
-Full REST coverage (channels, members, roles, webhooks…) and
-voice; Launch Activity and Entry Point commands are postponed. See `docs/superpowers/specs/2026-10-01-discord-bot-nodes-design.md`.
+The rest of the REST coverage (channels, threads, invites, webhooks, emojis, stickers, soundboard,
+scheduled events, stages, AutoMod, polls, application) and voice; Launch Activity and Entry Point commands are postponed. See `docs/superpowers/specs/2026-10-01-discord-bot-nodes-design.md`.
 
 ## License
 

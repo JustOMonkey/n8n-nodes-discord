@@ -154,7 +154,7 @@ const search = restOperation({
 			name: 'limit',
 			type: 'number',
 			typeOptions: { minValue: 1, maxValue: 1000 },
-			default: 25,
+			default: 50,
 			description: 'Max number of results to return',
 		},
 	],
@@ -163,7 +163,7 @@ const search = restOperation({
 		route: Routes.guildMembersSearch(requireGuildId(context, itemIndex)),
 		query: {
 			query: String(context.getNodeParameter('query', itemIndex, '')),
-			limit: Number(context.getNodeParameter('limit', itemIndex, 25)),
+			limit: Number(context.getNodeParameter('limit', itemIndex, 50)),
 		},
 	}),
 });

@@ -10,7 +10,7 @@ const USER_ID: INodeProperties = {
 	type: 'string',
 	required: true,
 	default: '',
-	description: 'The user ID, or a mention such as <@123…>',
+	description: 'The user ID, or a mention such as &lt;@123…&gt;',
 };
 
 const get = restOperation({
