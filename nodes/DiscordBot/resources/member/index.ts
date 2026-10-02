@@ -274,6 +274,7 @@ const disconnectFromVoice = restOperation({
 export const memberResource: ResourceDefinition = {
 	value: 'member',
 	name: 'Member',
+	defaultOperation: 'get',
 	operations: [
 		get,
 		getMany,

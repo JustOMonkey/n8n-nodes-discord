@@ -92,16 +92,20 @@ describe('default operation', () => {
 		properties: [],
 		execute: async () => ({ json: {} }),
 	});
-	const pick = (...operations: Array<[string, string]>) =>
-		resourceProperties({
+	const operations = [operation('send', 'Send'), operation('get', 'Get'), operation('ban', 'Ban')];
+
+	it('keeps the first operation alphabetically, so saved workflows do not change operation', () => {
+		const selector = resourceProperties({ value: 'r', name: 'R', operations })[0];
+		expect(selector.default).toBe('ban');
+	});
+
+	it('uses the default a resource names', () => {
+		const selector = resourceProperties({
 			value: 'r',
 			name: 'R',
-			operations: operations.map(([value, name]) => operation(value, name)),
-		})[0].default;
-
-	it('opens on Get, then Get Many, then the first operation alphabetically', () => {
-		expect(pick(['crosspost', 'Crosspost'], ['get', 'Get'], ['getMany', 'Get Many'])).toBe('get');
-		expect(pick(['ban', 'Ban'], ['getMany', 'Get Many'])).toBe('getMany');
-		expect(pick(['send', 'Send'], ['ban', 'Ban'])).toBe('ban');
+			operations,
+			defaultOperation: 'get',
+		})[0];
+		expect(selector.default).toBe('get');
 	});
 });

@@ -1,3 +1,4 @@
+import { DiscordAPIError } from 'discord.js';
 import { beforeEach, describe, expect, it } from 'vitest';
 import {
 	cacheSize,
@@ -127,8 +128,23 @@ describe('role and member lists', () => {
 			{ name: 'Amy (@amy)', value: '8' },
 		]);
 		expect(fake.calls[0].query).toEqual({ query: 'b', limit: '25' });
-		const refused = new FakeRest().respond('GET', `/guilds/${G}/members`, new Error('Missing Access'));
+		const refused = new FakeRest().respond(
+			'GET',
+			`/guilds/${G}/members`,
+			new DiscordAPIError({ message: 'Missing Access', code: 50001 }, 50001, 403, 'GET', '', {}),
+		);
 		expect(await listMembers(refused as never, G)).toEqual([]);
+	});
+
+	it('lets other errors through so a bad token or a rate limit is not hidden', async () => {
+		const broken = new FakeRest().respond('GET', `/guilds/${G}/members`, new Error('boom'));
+		await expect(listMembers(broken as never, G)).rejects.toThrow('boom');
+		const limited = new FakeRest().respond(
+			'GET',
+			`/guilds/${G}/members/search`,
+			new DiscordAPIError({ message: 'Slow down' }, 0, 429, 'GET', '', {}),
+		);
+		await expect(listMembers(limited as never, G, 'bo')).rejects.toBeInstanceOf(DiscordAPIError);
 	});
 
 	it('does not let the list cache grow without bound', async () => {

@@ -24,4 +24,6 @@ export interface ResourceDefinition {
 	readonly value: string;
 	readonly name: string;
 	readonly operations: readonly OperationDefinition[];
+	/** The operation a new node opens on; absent means the first one alphabetically. */
+	readonly defaultOperation?: string;
 }

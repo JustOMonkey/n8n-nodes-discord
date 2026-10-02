@@ -127,7 +127,7 @@ These resources use the REST API only: they work without the Gateway.
   GIF or WebP, checked by content). An image URL is downloaded by your n8n server, like any other
   URL you give to a node.
 - Listing members needs the **Server Members** intent; the member picker shows an empty list without it.
-- Every resource opens on **Get** (or **Get Many**), so a new node never starts on a write operation.
+- Server, Member, Role and User open on **Get**, so a new node never starts on a write operation.
 - To send a direct message, use **User → Create DM**, then **Message → Send**, or **Message → Send** with
   *Send To: User*.
 

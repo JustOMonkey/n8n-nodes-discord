@@ -73,11 +73,18 @@ const ROLE_FIELDS: BodyField[] = [
 			displayName: 'Holographic',
 			name: 'holographic',
 			type: 'boolean',
-			default: true,
+			default: false,
 			description: 'Whether the role has the holographic style; replaces the colors above',
 		},
 		write: (body, value) => {
-			if (value === true) body.colors = { ...HOLOGRAPHIC };
+			if (value !== true) return;
+			if (body.colors !== undefined) {
+				throw new DiscordInputError(
+					'Holographic replaces the colors you set',
+					'Remove Color, Secondary Color and Tertiary Color, or turn Holographic off',
+				);
+			}
+			body.colors = { ...HOLOGRAPHIC };
 		},
 	},
 	plain(
@@ -116,6 +123,17 @@ const ROLE_FIELDS: BodyField[] = [
 	}),
 ];
 
+/** Discord needs the main color whenever colors are sent. */
+function withMainColor(body: JsonObject): JsonObject {
+	if (isJsonObject(body.colors) && body.colors.primary_color === undefined) {
+		throw new DiscordInputError(
+			'Secondary and Tertiary Color need a Color',
+			'Add the Color field as well',
+		);
+	}
+	return body;
+}
+
 const CREATE = fieldsSpec('fields', 'Fields', ROLE_FIELDS, { allowEmpty: true });
 const UPDATE = fieldsSpec('updateFields', 'Update Fields', ROLE_FIELDS);
 
@@ -129,7 +147,7 @@ const create = restOperation({
 	request: async (context, itemIndex) => ({
 		method: 'POST',
 		route: Routes.guildRoles(requireGuildId(context, itemIndex)),
-		body: await CREATE.read(context, itemIndex),
+		body: withMainColor(await CREATE.read(context, itemIndex)),
 	}),
 });
 
@@ -173,7 +191,7 @@ const update = restOperation({
 			requireGuildId(context, itemIndex),
 			readId(context, itemIndex, 'role', 'Role'),
 		),
-		body: await UPDATE.read(context, itemIndex),
+		body: withMainColor(await UPDATE.read(context, itemIndex)),
 	}),
 });
 
@@ -260,5 +278,6 @@ const getMemberCounts = restOperation({
 export const roleResource: ResourceDefinition = {
 	value: 'role',
 	name: 'Role',
+	defaultOperation: 'get',
 	operations: [create, get, getMany, update, remove, reposition, getMemberCounts],
 };

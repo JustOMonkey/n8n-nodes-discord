@@ -6,5 +6,6 @@ import { SETTINGS_OPERATIONS } from './settings';
 export const guildResource: ResourceDefinition = {
 	value: 'guild',
 	name: 'Server',
+	defaultOperation: 'get',
 	operations: [...CORE_OPERATIONS, ...INFO_OPERATIONS, ...SETTINGS_OPERATIONS],
 };

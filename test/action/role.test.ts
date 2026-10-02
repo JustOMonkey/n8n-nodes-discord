@@ -159,6 +159,25 @@ describe('Role resource', () => {
 		).rejects.toThrow(/at least one role/i);
 	});
 
+	it('needs a main color with a secondary or tertiary one', async () => {
+		await expect(
+			runOperation(roleResource, 'update', {
+				...IN_GUILD,
+				...THE_ROLE,
+				updateFields: { secondaryColor: '#00ff00' },
+			}),
+		).rejects.toThrow(/need a Color/);
+	});
+
+	it('refuses Holographic together with colors instead of dropping them silently', async () => {
+		await expect(
+			runOperation(roleResource, 'create', {
+				...IN_GUILD,
+				fields: { color: '#ff0000', holographic: true },
+			}),
+		).rejects.toThrow(/Holographic/);
+	});
+
 	it('refuses a color that is not #rrggbb', async () => {
 		await expect(
 			runOperation(roleResource, 'create', { ...IN_GUILD, fields: { color: 'red' } }),

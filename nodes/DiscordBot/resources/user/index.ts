@@ -50,5 +50,6 @@ const createDm = restOperation({
 export const userResource: ResourceDefinition = {
 	value: 'user',
 	name: 'User',
+	defaultOperation: 'get',
 	operations: [get, getCurrent, createDm],
 };

@@ -1,4 +1,4 @@
-import { ChannelType, Routes, type RouteLike } from 'discord.js';
+import { ChannelType, DiscordAPIError, Routes, type RouteLike } from 'discord.js';
 import type {
 	ILoadOptionsFunctions,
 	INodeListSearchItems,
@@ -222,21 +222,20 @@ export async function listMembers(
 	filter?: string,
 ): Promise<INodeListSearchItems[]> {
 	const typed = filter?.trim() ?? '';
-	try {
-		const members =
-			typed === ''
-				? await rest.get(Routes.guildMembers(guildId), {
-						query: new URLSearchParams({ limit: '25' }),
-					})
-				: await rest.get(Routes.guildMembersSearch(guildId), {
-						query: new URLSearchParams({ query: typed, limit: '25' }),
-					});
-		return objects(members)
-			.map(memberItem)
-			.filter((item): item is INodeListSearchItems => item !== undefined);
-	} catch {
-		return [];
-	}
+	const request =
+		typed === ''
+			? rest.get(Routes.guildMembers(guildId), { query: new URLSearchParams({ limit: '25' }) })
+			: rest.get(Routes.guildMembersSearch(guildId), {
+					query: new URLSearchParams({ query: typed, limit: '25' }),
+				});
+	// 403: the bot lacks the access or the intent to list members. Anything else (a bad token, a
+	// rate limit, Discord being down) goes on to n8n, which shows it.
+	const members = await request.catch((error: unknown) =>
+		error instanceof DiscordAPIError && error.status === 403 ? [] : Promise.reject(error),
+	);
+	return objects(members)
+		.map(memberItem)
+		.filter((item): item is INodeListSearchItems => item !== undefined);
 }
 
 function currentGuild(context: ILoadOptionsFunctions): string | undefined {

@@ -46,6 +46,18 @@ describe('readImage', () => {
 		);
 	});
 
+	it('refuses a data URI that is not an image', async () => {
+		await expect(readImage(fakeContext({}), 0, 'data:text/html;base64,PGI+')).rejects.toThrow(
+			/data URI/,
+		);
+	});
+
+	it('refuses a file over 10 MiB before encoding it', async () => {
+		const big = Buffer.concat([PNG, Buffer.alloc(10 * 1024 * 1024)]);
+		const context = fakeContext({}, { files: { huge: { data: big } } });
+		await expect(readImage(context, 0, 'huge')).rejects.toThrow(/too large/);
+	});
+
 	it('refuses a file that is not a PNG, JPEG, GIF or WebP image', async () => {
 		const context = fakeContext({}, { files: { doc: { data: PDF } } });
 		await expect(readImage(context, 0, 'doc')).rejects.toThrow(/PNG, JPEG, GIF or WebP/);
