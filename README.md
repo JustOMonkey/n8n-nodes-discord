@@ -103,6 +103,8 @@ output of the answer: **Timeout** first, then one output per answer. The answer 
 `choice`, `label`, `values` (select), `fields` (form), `user` and `member`.
 
 - Only the users and roles listed may answer; others get a private message.
+- n8n also offers it to AI agents as a **Human in the Loop** tool (Approve / Decline): the agent's
+  message is sent with the buttons and the answer goes back to the agent.
 - After the answer, the buttons are disabled with "✅ answer — by @user", the message is deleted,
   or left as is.
 - Needs n8n 2.41 or later, in regular mode. The bot must be online to receive the click: the node

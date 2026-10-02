@@ -215,8 +215,10 @@ export class InteractionRouter {
 		if (!this.store.tryAcknowledge(record.id, state)) {
 			return this.store.get(record.id)?.ack ?? 'failed';
 		}
+		const sending = sendInteractionResponse(this.rest, record.id, record.token, response, files);
+		this.store.track(record.id, sending);
 		try {
-			await sendInteractionResponse(this.rest, record.id, record.token, response, files);
+			await sending;
 			return state;
 		} catch (error) {
 			this.logger.warn('Discord refused the interaction acknowledgement', {

@@ -118,6 +118,11 @@ async function applicationIdOf(rest: RestLike, ref: InteractionRef): Promise<str
 	return id;
 }
 
+/** Waits until an acknowledgement still being sent (automatic defer) has reached Discord. */
+async function afterAcknowledgement(context: OperationContext, ref: InteractionRef): Promise<void> {
+	await context.interactionStore()?.settled(ref.id);
+}
+
 function currentState(context: OperationContext, ref: InteractionRef): AckState | 'unknown' {
 	return context.interactionStore()?.get(ref.id)?.ack ?? 'unknown';
 }
@@ -199,6 +204,7 @@ const reply = operation(
 					throw new DiscordInputError('The interaction was already acknowledged');
 				}
 			}
+			await afterAcknowledgement(context, ref);
 			const applicationId = await applicationIdOf(rest, ref);
 			if (currentState(context, ref) === 'deferred_reply') {
 				const message = await editOriginal(rest, applicationId, ref.token, built);
@@ -278,6 +284,7 @@ const updateMessage = operation(
 				);
 				return acknowledged(ref, 'updated');
 			}
+			await afterAcknowledgement(context, ref);
 			const state = currentState(context, ref);
 			if (state !== 'deferred_update' && state !== 'updated') {
 				throw new DiscordInputError(
@@ -324,6 +331,7 @@ const editReply = operation(
 	MESSAGE,
 	async (context, itemIndex, ref) => {
 		const built = buildMessage(await readMessageInput(context, itemIndex));
+		await afterAcknowledgement(context, ref);
 		return await context.withRest(async (rest) => {
 			const message = await editOriginal(rest, await applicationIdOf(rest, ref), ref.token, built);
 			if (currentState(context, ref) === 'deferred_reply') {
@@ -340,10 +348,12 @@ const getReply = operation(
 	'Get the reply to an interaction',
 	'Get the message answering an interaction',
 	[],
-	async (context, _itemIndex, ref) =>
-		await context.withRest(async (rest) => ({
+	async (context, _itemIndex, ref) => {
+		await afterAcknowledgement(context, ref);
+		return await context.withRest(async (rest) => ({
 			json: await getOriginal(rest, await applicationIdOf(rest, ref), ref.token),
-		})),
+		}));
+	},
 );
 
 const deleteReply = operation(
@@ -353,6 +363,7 @@ const deleteReply = operation(
 	'Delete the message answering an interaction',
 	[],
 	async (context, _itemIndex, ref) => {
+		await afterAcknowledgement(context, ref);
 		await context.withRest(
 			async (rest) => await deleteOriginal(rest, await applicationIdOf(rest, ref), ref.token),
 		);
@@ -367,6 +378,7 @@ const followUpSend = operation(
 	'Send another message answering the interaction',
 	[EPHEMERAL, ...MESSAGE],
 	async (context, itemIndex, ref) => {
+		await afterAcknowledgement(context, ref);
 		const built = buildMessage(await readMessageInput(context, itemIndex));
 		const ephemeral = flag(context.getNodeParameter('ephemeral', itemIndex, false));
 		return await context.withRest(async (rest) => ({
@@ -390,6 +402,7 @@ const followUpEdit = operation(
 	'Change a follow-up message of the interaction',
 	[FOLLOW_UP_ID, ...MESSAGE],
 	async (context, itemIndex, ref) => {
+		await afterAcknowledgement(context, ref);
 		const messageId = followUpId(context, itemIndex);
 		const built = buildMessage(await readMessageInput(context, itemIndex));
 		return await context.withRest(async (rest) => ({
@@ -405,6 +418,7 @@ const followUpDelete = operation(
 	'Delete a follow-up message of the interaction',
 	[FOLLOW_UP_ID],
 	async (context, itemIndex, ref) => {
+		await afterAcknowledgement(context, ref);
 		const messageId = followUpId(context, itemIndex);
 		await context.withRest(
 			async (rest) =>

@@ -30,6 +30,7 @@ export interface FakeContextOptions {
 	interactions?: InteractionStateStore;
 	waits?: SendAndWaitState;
 	functions?: Record<string, unknown>;
+	node?: Partial<INode>;
 }
 
 /** An OperationContext whose parameters come from a map (same values for every item). */
@@ -43,7 +44,7 @@ export function fakeContext(
 		options.waits ??
 		new SendAndWaitState(async () => ({ status: 200, contentType: 'application/json', body: {} }));
 	return {
-		node: TEST_NODE,
+		node: { ...TEST_NODE, ...options.node },
 		functions: {
 			helpers: options.helpers ?? {},
 			...options.functions,

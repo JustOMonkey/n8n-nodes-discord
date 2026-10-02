@@ -1,7 +1,4 @@
-import { Routes } from 'discord.js';
-import { LoggerProxy, type IWebhookFunctions, type IWebhookResponseData } from 'n8n-workflow';
-import type { RestLike } from '../../../../../shared/connection/client';
-import { describeError } from '../../../../../shared/connection/errors';
+import type { IWebhookFunctions, IWebhookResponseData } from 'n8n-workflow';
 import { parseCredentials } from '../../../../../shared/connection/options';
 import { DiscordConnectionRegistry } from '../../../../../shared/connection/registry';
 import {
@@ -14,7 +11,7 @@ import {
 } from '../../../../../shared/events/json';
 import { flattenModalFields } from '../../../../../shared/interactions/payload';
 import { answererOf, canAnswer, closedMessage } from '../../../../../shared/sendAndWait/components';
-import { readWaitConfig, SELECT_CHOICE, type WaitConfig } from './config';
+import { isHitlTool, readWaitConfig, SELECT_CHOICE, type WaitConfig } from './config';
 
 const UNVERIFIED = 'This answer could not be verified';
 
@@ -49,13 +46,16 @@ function resolveAnswer(
 	};
 }
 
-async function closeRequest(
-	rest: RestLike,
+/**
+ * How the router closes the request once n8n resumed the execution: the webhook never edits
+ * the message itself, so a click losing a race never shows its answer.
+ */
+function closeInstruction(
 	config: WaitConfig,
 	interaction: JsonObject,
 	answer: Answer,
 	userId: string,
-): Promise<void> {
+): JsonObject | undefined {
 	const message = getObject(interaction, 'message');
 	const channelId = getString(message, 'channel_id') ?? getString(interaction, 'channel_id');
 	const messageId = getString(message, 'id');
@@ -65,15 +65,16 @@ async function closeRequest(
 		channelId === undefined ||
 		messageId === undefined
 	) {
-		return;
+		return undefined;
 	}
 	if (config.afterResponse === 'delete') {
-		await rest.delete(Routes.channelMessage(channelId, messageId));
-		return;
+		return { channel_id: channelId, message_id: messageId, delete: true };
 	}
-	await rest.patch(Routes.channelMessage(channelId, messageId), {
+	return {
+		channel_id: channelId,
+		message_id: messageId,
 		body: closedMessage(message, `✅ ${answer.label} — by <@${userId}>`),
-	});
+	};
 }
 
 /** Resumes a Send and Wait execution with the answer posted by the interaction router. */
@@ -110,15 +111,7 @@ export async function sendAndWaitWebhook(
 		return refuse(UNVERIFIED);
 	}
 	const { user, userId } = answererOf(interaction);
-	try {
-		await registry.withRest(
-			options,
-			async (rest) => await closeRequest(rest, config, interaction, answer, userId),
-		);
-	} catch (error) {
-		// The answer still resumes the workflow when the message cannot be updated.
-		LoggerProxy.warn('Could not update the Send and Wait message', { error: describeError(error) });
-	}
+	const close = closeInstruction(config, interaction, answer, userId);
 	const json: JsonObject = {
 		choice: answer.value,
 		label: answer.label,
@@ -130,9 +123,12 @@ export async function sendAndWaitWebhook(
 		interaction,
 	};
 	return {
-		webhookResponse: { accepted: true },
-		workflowData: Array.from({ length: config.choices.length + 1 }, (_, index) =>
-			index === answer.output ? [{ json: toDataObject(json) }] : [],
-		),
+		webhookResponse: { accepted: true, ...(close === undefined ? {} : { close }) },
+		// An AI agent reads the answer of its Human in the Loop tool on the first output.
+		workflowData: isHitlTool(webhook.getNode().type)
+			? [[{ json: toDataObject(json) }]]
+			: Array.from({ length: config.choices.length + 1 }, (_, index) =>
+					index === answer.output ? [{ json: toDataObject(json) }] : [],
+				),
 	};
 }

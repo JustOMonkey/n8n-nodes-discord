@@ -139,6 +139,34 @@ describe('InteractionRouter election', () => {
 		expect(any.delivered).toHaveLength(0);
 		expect(rest.calls).toEqual([]);
 	});
+
+	it('lets later answers wait for the acknowledgement being sent (final review)', async () => {
+		const { router, rest, store } = setup();
+		let finish: () => void = () => undefined;
+		rest.respond(
+			'POST',
+			/\/callback$/,
+			() =>
+				new Promise((resolve) => {
+					finish = () => resolve({});
+				}),
+		);
+		const owner = claim();
+		const routing = router.route(event(buttonInteraction('x')), CONTEXT, [
+			{ id: 1, claim: owner.value },
+		]);
+		await vi.waitFor(() => expect(rest.calls).toHaveLength(1));
+		let settled = false;
+		const waiting = store.settled('i1').then(() => {
+			settled = true;
+		});
+		await new Promise((resolve) => setImmediate(resolve));
+		expect(settled).toBe(false);
+		finish();
+		await routing;
+		await waiting;
+		expect(settled).toBe(true);
+	});
 });
 
 describe('InteractionRouter acknowledgements', () => {

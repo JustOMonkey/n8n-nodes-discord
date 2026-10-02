@@ -8,7 +8,8 @@ import {
 	UNREACHABLE_MESSAGE,
 } from '../../shared/sendAndWait/clicks';
 import { encodeWaitCustomId, waitKey } from '../../shared/sendAndWait/codec';
-import { SendAndWaitState, type PostResult } from '../../shared/sendAndWait/state';
+import type { JsonObject } from '../../shared/events/json';
+import { SendAndWaitState, type Poster, type PostResult } from '../../shared/sendAndWait/state';
 import { FakeGatewayClient } from '../helpers/fakeClient';
 import { FakeRest } from '../helpers/fakeRest';
 import {
@@ -33,10 +34,11 @@ const json = (body: object, status = 200): PostResult => ({
 });
 const ephemeral = (content: string) => ({ content, allowed_mentions: { parse: [] }, flags: 64 });
 
-function setup(reply: PostResult | Error) {
+function setup(reply: PostResult | Error | Poster) {
 	const rest = new FakeRest();
 	const store = new InteractionStateStore();
-	const post = vi.fn(async () => {
+	const post = vi.fn(async (url: string, body: JsonObject) => {
+		if (typeof reply === 'function') return await reply(url, body);
 		if (reply instanceof Error) throw reply;
 		return reply;
 	});
@@ -101,6 +103,88 @@ describe('Send and Wait clicks', () => {
 			expect(followUps(rest)).toEqual([ephemeral(EXPIRED_MESSAGE)]);
 			expect(release).toHaveBeenCalledTimes(1);
 		}
+	});
+
+	it('closes the request as n8n asks, only once the execution resumed (final review)', async () => {
+		const close = {
+			channel_id: 'c1',
+			message_id: 'm1',
+			body: { content: 'Vote\n✅ Yes', components: [] },
+		};
+		const { deps, rest, release } = setup(json({ accepted: true, close }));
+		const { customId, interaction } = click('0');
+		await handleWaitInteraction(interaction, customId, deps);
+		expect(rest.calls[1]).toEqual({
+			method: 'PATCH',
+			route: '/channels/c1/messages/m1',
+			body: close.body,
+		});
+		expect(release).toHaveBeenCalledTimes(1);
+		const removal = setup(
+			json({ accepted: true, close: { channel_id: 'c1', message_id: 'm1', delete: true } }),
+		);
+		await handleWaitInteraction(interaction, customId, removal.deps);
+		expect(removal.rest.calls[1]).toEqual({ method: 'DELETE', route: '/channels/c1/messages/m1' });
+	});
+
+	it('still frees the gateway when the message cannot be closed', async () => {
+		const { deps, rest, release } = setup(
+			json({ accepted: true, close: { channel_id: 'c1', message_id: 'm1', delete: true } }),
+		);
+		rest.respond('DELETE', '/channels/c1/messages/m1', new Error('Unknown Message'));
+		const { customId, interaction } = click('0');
+		await handleWaitInteraction(interaction, customId, deps);
+		expect(release).toHaveBeenCalledTimes(1);
+		expect(deps.logger.warn).toHaveBeenCalled();
+	});
+
+	it('handles simultaneous clicks one at a time, so only the first answer shows (final review, Review Focus 2)', async () => {
+		const order: string[] = [];
+		let answered = false;
+		const close = {
+			channel_id: 'c1',
+			message_id: 'm1',
+			body: { content: 'Vote\n✅ Yes', components: [] },
+		};
+		const { deps, rest } = setup(async (_url, body) => {
+			const id = String((body.interaction as { id: string }).id);
+			order.push(`start ${id}`);
+			await new Promise((resolve) => setTimeout(resolve, 5));
+			order.push(`end ${id}`);
+			if (answered) return json({ message: 'The execution is running already.' }, 409);
+			answered = true;
+			return json({ accepted: true, close });
+		});
+		const first = click('0');
+		const second = buttonInteraction(first.customId, {
+			id: 'i2',
+			member: { user: { id: 'u2' }, roles: [] },
+		});
+		await Promise.all([
+			handleWaitInteraction(first.interaction, first.customId, deps),
+			handleWaitInteraction(second, first.customId, deps),
+		]);
+		expect(order).toEqual(['start i1', 'end i1', 'start i2', 'end i2']);
+		expect(rest.calls.filter((call) => call.route === '/channels/c1/messages/m1')).toHaveLength(1);
+		expect(followUps(rest)).toEqual([ephemeral(EXPIRED_MESSAGE)]);
+	});
+
+	it('disables the current message, not the snapshot of the click, when the request is over', async () => {
+		const { deps, rest } = setup(json({ message: 'finished' }, 409));
+		const answeredMessage = {
+			id: 'm1',
+			channel_id: 'c1',
+			flags: 1 << 15,
+			components: [
+				{ type: 1, components: [{ type: 2, style: 3, custom_id: 'n8nw:x', disabled: true }] },
+				{ type: 10, content: '✅ Yes — by <@u1>' },
+			],
+		};
+		rest.respond('GET', ORIGINAL, answeredMessage);
+		const { customId, interaction } = click('1');
+		await handleWaitInteraction(interaction, customId, deps);
+		const edit = rest.calls.find((call) => call.method === 'PATCH');
+		expect(edit?.body).toEqual({ components: answeredMessage.components });
 	});
 
 	it('keeps the request open when n8n cannot be reached', async () => {

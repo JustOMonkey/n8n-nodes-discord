@@ -33,4 +33,26 @@ describe('InteractionStateStore', () => {
 		store.mark('i1', 'replied');
 		expect(store.get('i1')?.ack).toBe('replied');
 	});
+
+	it('tells when the acknowledgement being sent has landed, even after a failure (final review)', async () => {
+		const store = new InteractionStateStore();
+		store.add(record);
+		let finish: () => void = () => undefined;
+		store.track(
+			'i1',
+			new Promise<void>((_resolve, reject) => {
+				finish = () => reject(new Error('Unknown interaction'));
+			}),
+		);
+		let settled = false;
+		const waiting = store.settled('i1').then(() => {
+			settled = true;
+		});
+		await Promise.resolve();
+		expect(settled).toBe(false);
+		finish();
+		await waiting;
+		expect(settled).toBe(true);
+		await expect(store.settled('unknown')).resolves.toBeUndefined();
+	});
 });

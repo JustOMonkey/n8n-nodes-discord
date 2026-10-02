@@ -49,6 +49,14 @@ export const FORM_OPEN = OPEN_FORM_CHOICE;
 export const FORM_SUBMIT = 'm';
 export const DEFAULT_NOT_ALLOWED = 'You are not allowed to answer this request';
 
+/**
+ * n8n 2.41+ derives a "Human in the Loop" tool for AI agents from every node offering Send and
+ * Wait (type `…discordBotHitlTool`): approval only, a `message` parameter, one AI tool output.
+ */
+export function isHitlTool(nodeType: string): boolean {
+	return nodeType.endsWith('HitlTool');
+}
+
 const RESPONSE_TYPES: readonly ResponseType[] = ['approval', 'customButtons', 'select', 'form'];
 const AFTER_RESPONSES: readonly AfterResponse[] = ['disable', 'delete', 'nothing'];
 const BUTTON_STYLES: readonly ButtonStyleName[] = ['primary', 'secondary', 'success', 'danger'];

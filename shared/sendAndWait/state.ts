@@ -53,6 +53,8 @@ export class SendAndWaitState {
 
 	private readonly holds = new Map<string, Hold>();
 
+	private readonly queues = new Map<string, Promise<void>>();
+
 	constructor(
 		readonly post: Poster = fetchPoster,
 		private readonly now: () => number = Date.now,
@@ -109,6 +111,31 @@ export class SendAndWaitState {
 			clearTimeout(hold.timer);
 		}
 		hold.release();
+	}
+
+	/**
+	 * Runs the tasks of one request one at a time: a second click waits until n8n answered the
+	 * first, so it sees the execution already resumed instead of racing it.
+	 */
+	async exclusive<T>(key: string, task: () => Promise<T>): Promise<T> {
+		const previous = this.queues.get(key) ?? Promise.resolve();
+		let finish: () => void = () => undefined;
+		const current = previous.then(
+			async () =>
+				await new Promise<void>((resolve) => {
+					finish = resolve;
+				}),
+		);
+		this.queues.set(key, current);
+		await previous;
+		try {
+			return await task();
+		} finally {
+			finish();
+			if (this.queues.get(key) === current) {
+				this.queues.delete(key);
+			}
+		}
 	}
 
 	get holdCount(): number {

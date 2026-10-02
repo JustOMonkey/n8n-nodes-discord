@@ -162,4 +162,23 @@ describe('interaction resource', () => {
 			'The interaction ID and token are required',
 		);
 	});
+
+	it('waits for an acknowledgement still being sent before adapting (final review, Review Focus 3)', async () => {
+		const store = storeAt('pending');
+		store.tryAcknowledge('i1', 'deferred_update');
+		let finish: () => void = () => undefined;
+		store.track(
+			'i1',
+			new Promise<void>((resolve) => {
+				finish = resolve;
+			}),
+		);
+		const rest = new FakeRest();
+		const running = run('reply', {}, { store, rest });
+		await new Promise((resolve) => setImmediate(resolve));
+		expect(rest.calls).toEqual([]);
+		finish();
+		await running;
+		expect(routes(rest)).toEqual([`POST ${FOLLOW_UP}`]);
+	});
 });

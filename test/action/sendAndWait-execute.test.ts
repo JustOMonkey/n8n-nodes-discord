@@ -24,7 +24,7 @@ const sendAndWait = (): OperationDefinition => {
 	return found;
 };
 
-function setup(parameters: Record<string, unknown>, rest = new FakeRest()) {
+function setup(parameters: Record<string, unknown>, rest = new FakeRest(), type?: string) {
 	const waits = new SendAndWaitState(vi.fn());
 	const putExecutionToWait = vi.fn(async () => undefined);
 	const context = fakeContext(
@@ -40,6 +40,7 @@ function setup(parameters: Record<string, unknown>, rest = new FakeRest()) {
 			waits,
 			items: [{ order: 1 }, { order: 2 }],
 			functions: { getSignedResumeUrl: () => RESUME_URL, putExecutionToWait },
+			...(type === undefined ? {} : { node: { type } }),
 		},
 	);
 	return { context, waits, rest, putExecutionToWait };
@@ -113,6 +114,16 @@ describe('Message → Send and Wait', () => {
 			'/users/@me/channels',
 			'/channels/444444444444444444/messages',
 		]);
+	});
+
+	it('sends the message written for the AI agent when used as a Human in the Loop tool (final review)', async () => {
+		const { context, rest } = setup(
+			{ content: '', message: 'The agent wants to refund order 42' },
+			new FakeRest(),
+			'@justonemonkey/n8n-nodes-discord.discordBotHitlTool',
+		);
+		await sendAndWait().execute(context, 0);
+		expect((rest.calls[0].body as SentBody).content).toBe('The agent wants to refund order 42');
 	});
 
 	it('asks once, for the first item only', async () => {

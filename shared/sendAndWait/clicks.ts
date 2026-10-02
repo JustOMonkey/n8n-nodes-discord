@@ -1,3 +1,4 @@
+import { Routes } from 'discord.js';
 import type { RestLike } from '../connection/client';
 import type { ConnectionLogger } from '../connection/DiscordConnection';
 import { describeError } from '../connection/errors';
@@ -6,6 +7,7 @@ import { interactionKind } from '../interactions/payload';
 import {
 	deferUpdateResponse,
 	editOriginal,
+	getOriginal,
 	modalResponse,
 	replyResponse,
 	sendFollowUp,
@@ -49,8 +51,10 @@ async function acknowledge(
 	if (!deps.store.tryAcknowledge(record.id, state)) {
 		return false;
 	}
+	const sending = sendInteractionResponse(deps.rest, record.id, record.token, response);
+	deps.store.track(record.id, sending);
 	try {
-		await sendInteractionResponse(deps.rest, record.id, record.token, response);
+		await sending;
 		return true;
 	} catch (error) {
 		deps.logger.warn('Discord refused the Send and Wait acknowledgement', {
@@ -84,6 +88,44 @@ async function openForm(
 		return;
 	}
 	await acknowledge(record, 'modal', modalResponse(form.modal), deps);
+}
+
+/** Applies the edit or deletion the webhook asked for, after n8n resumed the execution. */
+async function closeRequest(close: unknown, deps: ClickDeps): Promise<void> {
+	if (!isJsonObject(close)) {
+		return;
+	}
+	const channelId = getString(close, 'channel_id');
+	const messageId = getString(close, 'message_id');
+	if (channelId === undefined || messageId === undefined) {
+		return;
+	}
+	try {
+		if (close.delete === true) {
+			await deps.rest.delete(Routes.channelMessage(channelId, messageId));
+		} else if (isJsonObject(close.body)) {
+			await deps.rest.patch(Routes.channelMessage(channelId, messageId), { body: close.body });
+		}
+	} catch (error) {
+		deps.logger.warn('Could not update the Send and Wait message', { error: describeError(error) });
+	}
+}
+
+/** The message as it is now (another click may have closed it), else as it was clicked. */
+async function currentMessage(
+	interaction: JsonObject,
+	record: InteractionRecord,
+	deps: ClickDeps,
+): Promise<JsonObject | undefined> {
+	try {
+		const message = await getOriginal(deps.rest, record.applicationId, record.token);
+		if (Object.keys(message).length > 0) {
+			return message;
+		}
+	} catch (error) {
+		deps.logger.debug('Could not read the Send and Wait message', { error: describeError(error) });
+	}
+	return getObject(interaction, 'message');
 }
 
 /** Handles a click on a Send and Wait component (custom ID `n8nw:`), with or without trigger. */
@@ -136,48 +178,52 @@ export async function handleWaitInteraction(
 		await followUp(UNREACHABLE_MESSAGE);
 		return;
 	}
-	let result: PostResult | undefined;
-	try {
-		result = await deps.waits.post(resumeUrl(baseUrl, target), {
-			choice: target.choice,
-			interaction,
-		});
-	} catch (error) {
-		deps.logger.error('Could not reach n8n to resume a Send and Wait execution', {
-			error: describeError(error),
-		});
-	}
-	if (result === undefined) {
-		await followUp(UNREACHABLE_MESSAGE);
-		return;
-	}
-	const answer = isJsonObject(result.body) ? result.body : undefined;
-	if (answer?.accepted === true) {
-		deps.waits.release(key);
-		return;
-	}
-	if (answer?.accepted === false) {
-		await followUp(getString(answer, 'message') ?? NOT_ALLOWED_MESSAGE);
-		return;
-	}
-	if (isExpired(result)) {
-		deps.waits.release(key);
-		const message = getObject(interaction, 'message');
-		if (message !== undefined) {
-			try {
-				await editOriginal(deps.rest, record.applicationId, token, {
-					body: closedMessage(message),
-					files: [],
-				});
-			} catch (error) {
-				deps.logger.warn('Could not disable an expired Send and Wait request', {
-					error: describeError(error),
-				});
-			}
+	await deps.waits.exclusive(key, async () => {
+		let result: PostResult | undefined;
+		try {
+			result = await deps.waits.post(resumeUrl(baseUrl, target), {
+				choice: target.choice,
+				interaction,
+			});
+		} catch (error) {
+			deps.logger.error('Could not reach n8n to resume a Send and Wait execution', {
+				error: describeError(error),
+			});
 		}
-		await followUp(EXPIRED_MESSAGE);
-		return;
-	}
-	deps.logger.warn('n8n refused a Send and Wait answer', { status: result.status });
-	await followUp(UNREACHABLE_MESSAGE);
+		if (result === undefined) {
+			await followUp(UNREACHABLE_MESSAGE);
+			return;
+		}
+		const answer = isJsonObject(result.body) ? result.body : undefined;
+		if (answer?.accepted === true) {
+			// n8n answers once the execution really resumed: this click is the one that counts.
+			await closeRequest(answer.close, deps);
+			deps.waits.release(key);
+			return;
+		}
+		if (answer?.accepted === false) {
+			await followUp(getString(answer, 'message') ?? NOT_ALLOWED_MESSAGE);
+			return;
+		}
+		if (isExpired(result)) {
+			deps.waits.release(key);
+			const message = await currentMessage(interaction, record, deps);
+			if (message !== undefined) {
+				try {
+					await editOriginal(deps.rest, record.applicationId, record.token, {
+						body: closedMessage(message),
+						files: [],
+					});
+				} catch (error) {
+					deps.logger.warn('Could not disable an expired Send and Wait request', {
+						error: describeError(error),
+					});
+				}
+			}
+			await followUp(EXPIRED_MESSAGE);
+			return;
+		}
+		deps.logger.warn('n8n refused a Send and Wait answer', { status: result.status });
+		await followUp(UNREACHABLE_MESSAGE);
+	});
 }

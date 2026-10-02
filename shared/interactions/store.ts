@@ -25,6 +25,8 @@ export const INTERACTION_TTL_MS = 15 * 60_000;
 export class InteractionStateStore {
 	private readonly records = new Map<string, InteractionRecord>();
 
+	private readonly inFlight = new Map<string, Promise<void>>();
+
 	constructor(
 		private readonly now: () => number = Date.now,
 		private readonly ttlMs = INTERACTION_TTL_MS,
@@ -72,6 +74,26 @@ export class InteractionStateStore {
 		if (record !== undefined) {
 			record.ack = state;
 		}
+	}
+
+	/** Remembers the acknowledgement being sent, so later answers wait until Discord has it. */
+	track(id: string, sending: Promise<unknown>): void {
+		const done: Promise<void> = sending
+			.then(
+				() => undefined,
+				() => undefined,
+			)
+			.then(() => {
+				if (this.inFlight.get(id) === done) {
+					this.inFlight.delete(id);
+				}
+			});
+		this.inFlight.set(id, done);
+	}
+
+	/** Resolves once the acknowledgement of this interaction, if any, was sent or refused. */
+	async settled(id: string): Promise<void> {
+		await this.inFlight.get(id);
 	}
 
 	get size(): number {

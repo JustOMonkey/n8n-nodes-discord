@@ -10,8 +10,17 @@ import {
 import { readChannelId } from '../../../locators';
 import type { OperationDefinition } from '../../../types';
 import { openDmChannel, sendBuilt } from '../common';
-import { FORM_SUBMIT, readWaitConfig, waitComponents, withWaitComponents } from './config';
+import { text } from '../../../../../shared/builders/params';
+import {
+	FORM_SUBMIT,
+	isHitlTool,
+	readWaitConfig,
+	waitComponents,
+	withWaitComponents,
+} from './config';
 import { sendAndWaitProperties } from './description';
+
+const MAX_CONTENT = 2000;
 
 export const sendAndWait: OperationDefinition = {
 	value: SEND_AND_WAIT_OPERATION,
@@ -28,10 +37,15 @@ export const sendAndWait: OperationDefinition = {
 		}
 		const { baseUrl, target } = parseResumeUrl(context.functions.getSignedResumeUrl());
 		const config = readWaitConfig(context, itemIndex);
-		const built = withWaitComponents(
-			buildMessage(await readMessageInput(context, itemIndex)),
-			waitComponents(config, target),
-		);
+		const message = buildMessage(await readMessageInput(context, itemIndex));
+		// The Human in the Loop tool asks for approval with the text in its own Message parameter.
+		const toolMessage = isHitlTool(context.node.type)
+			? text(context.getNodeParameter('message', itemIndex, ''))
+			: undefined;
+		if (toolMessage !== undefined) {
+			message.body.content = toolMessage.slice(0, MAX_CONTENT);
+		}
+		const built = withWaitComponents(message, waitComponents(config, target));
 		const modal =
 			config.responseType === 'form'
 				? readModal(context, itemIndex, { customId: encodeWaitCustomId(target, FORM_SUBMIT) })

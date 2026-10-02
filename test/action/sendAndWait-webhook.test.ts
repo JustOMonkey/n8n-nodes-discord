@@ -41,7 +41,11 @@ function received(interaction: Record<string, unknown>): Record<string, unknown>
 	return interaction;
 }
 
-function webhook(parameters: Record<string, unknown>, body: Record<string, unknown>) {
+function webhook(
+	parameters: Record<string, unknown>,
+	body: Record<string, unknown>,
+	type = '@justonemonkey/n8n-nodes-discord.discordBot',
+) {
 	return {
 		getBodyData: () => body,
 		getNodeParameter: (name: string, fallback?: unknown) =>
@@ -50,7 +54,7 @@ function webhook(parameters: Record<string, unknown>, body: Record<string, unkno
 		getNode: () => ({
 			id: 'node-1',
 			name: 'Discord Bot',
-			type: '@justonemonkey/n8n-nodes-discord.discordBot',
+			type,
 			typeVersion: 1,
 			position: [0, 0],
 			parameters: {},
@@ -61,10 +65,9 @@ function webhook(parameters: Record<string, unknown>, body: Record<string, unkno
 const outputOf = (data: unknown[][] | undefined) => data?.findIndex((output) => output.length > 0);
 
 describe('Send and Wait webhook', () => {
-	it('resumes on the output of the clicked answer and closes the request', async () => {
+	it('resumes on the output of the answer and tells the router how to close the request (final review)', async () => {
 		const interaction = received(buttonInteraction('n8nw:x'));
 		const result = await sendAndWaitWebhook(webhook({}, { choice: '1', interaction }), registry);
-		expect(result.webhookResponse).toEqual({ accepted: true });
 		expect(outputOf(result.workflowData)).toBe(2);
 		expect(result.workflowData?.[2][0].json).toMatchObject({
 			choice: 'decline',
@@ -72,10 +75,14 @@ describe('Send and Wait webhook', () => {
 			approved: false,
 			user: { id: 'u1' },
 		});
-		expect(rest.calls).toEqual([
-			{
-				method: 'PATCH',
-				route: '/channels/c1/messages/m1',
+		// n8n answers only once the execution really resumed: the router edits the message then,
+		// so two clicks can never both edit it.
+		expect(rest.calls).toEqual([]);
+		expect(result.webhookResponse).toEqual({
+			accepted: true,
+			close: {
+				channel_id: 'c1',
+				message_id: 'm1',
 				body: {
 					content: 'Vote\n✅ Decline — by <@u1>',
 					components: [
@@ -89,7 +96,7 @@ describe('Send and Wait webhook', () => {
 					allowed_mentions: { parse: [] },
 				},
 			},
-		]);
+		});
 	});
 
 	it('refuses an answer the bot did not receive (Review Focus 1)', async () => {
@@ -168,13 +175,16 @@ describe('Send and Wait webhook', () => {
 		expect(rest.calls).toEqual([]);
 	});
 
-	it('deletes the message or adds the answer to a Components V2 message', async () => {
+	it('asks to delete the message, add the answer to a Components V2 message, or do nothing', async () => {
 		const deleted = received(buttonInteraction('n8nw:x', { id: 'i6' }));
-		await sendAndWaitWebhook(
+		const removal = await sendAndWaitWebhook(
 			webhook({ afterResponse: 'delete' }, { choice: '0', interaction: deleted }),
 			registry,
 		);
-		expect(rest.calls[0]).toEqual({ method: 'DELETE', route: '/channels/c1/messages/m1' });
+		expect(removal.webhookResponse).toEqual({
+			accepted: true,
+			close: { channel_id: 'c1', message_id: 'm1', delete: true },
+		});
 		const v2 = received(
 			buttonInteraction('n8nw:x', {
 				id: 'i7',
@@ -189,22 +199,47 @@ describe('Send and Wait webhook', () => {
 				},
 			}),
 		);
-		await sendAndWaitWebhook(webhook({}, { choice: '0', interaction: v2 }), registry);
-		expect(rest.calls[1].body).toEqual({
-			components: [
-				{ type: 10, content: 'Deploy?' },
-				{ type: 1, components: [{ type: 2, style: 3, custom_id: 'n8nw:x', disabled: true }] },
-				{ type: 10, content: '✅ Approve — by <@u1>' },
-			],
-			allowed_mentions: { parse: [] },
+		const answered = await sendAndWaitWebhook(
+			webhook({}, { choice: '0', interaction: v2 }),
+			registry,
+		);
+		expect(answered.webhookResponse).toMatchObject({
+			close: {
+				message_id: 'm2',
+				body: {
+					components: [
+						{ type: 10, content: 'Deploy?' },
+						{ type: 1, components: [{ type: 2, style: 3, custom_id: 'n8nw:x', disabled: true }] },
+						{ type: 10, content: '✅ Approve — by <@u1>' },
+					],
+					allowed_mentions: { parse: [] },
+				},
+			},
 		});
+		const untouched = received(buttonInteraction('n8nw:x', { id: 'i8' }));
+		const kept = await sendAndWaitWebhook(
+			webhook({ afterResponse: 'nothing' }, { choice: '0', interaction: untouched }),
+			registry,
+		);
+		expect(kept.webhookResponse).toEqual({ accepted: true });
+		expect(rest.calls).toEqual([]);
 	});
 
-	it('still resumes when the message cannot be updated', async () => {
-		rest.respond('PATCH', /\/messages\//, new Error('Unknown Message'));
-		const interaction = received(buttonInteraction('n8nw:x', { id: 'i8' }));
-		const result = await sendAndWaitWebhook(webhook({}, { choice: '0', interaction }), registry);
-		expect(outputOf(result.workflowData)).toBe(1);
+	it('answers the AI agent on its single output when used as a Human in the Loop tool (final review)', async () => {
+		const hitl = '@justonemonkey/n8n-nodes-discord.discordBotHitlTool';
+		const approve = received(buttonInteraction('n8nw:x', { id: 'i9' }));
+		const approved = await sendAndWaitWebhook(
+			webhook({}, { choice: '0', interaction: approve }, hitl),
+			registry,
+		);
+		expect(approved.workflowData).toHaveLength(1);
+		expect(approved.workflowData?.[0][0].json).toMatchObject({ approved: true, choice: 'approve' });
+		const decline = received(buttonInteraction('n8nw:x', { id: 'i10' }));
+		const declined = await sendAndWaitWebhook(
+			webhook({}, { choice: '1', interaction: decline }, hitl),
+			registry,
+		);
+		expect(declined.workflowData?.[0][0].json).toMatchObject({ approved: false });
 	});
 
 	it('declares the waiting webhook n8n resumes', () => {

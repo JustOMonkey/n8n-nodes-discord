@@ -49,4 +49,23 @@ describe('SendAndWaitState', () => {
 		expect(second).toHaveBeenCalledTimes(1);
 		expect(state.holdCount).toBe(0);
 	});
+
+	it('runs the tasks of one request one at a time (final review)', async () => {
+		const state = new SendAndWaitState(poster());
+		const order: string[] = [];
+		const task = (name: string) => async () => {
+			order.push(`start ${name}`);
+			await new Promise((resolve) => setTimeout(resolve, 5));
+			order.push(`end ${name}`);
+			return name;
+		};
+		const results = await Promise.all([
+			state.exclusive('k', task('a')),
+			state.exclusive('k', task('b')),
+			state.exclusive('other', task('c')),
+		]);
+		expect(results).toEqual(['a', 'b', 'c']);
+		expect(order.indexOf('end a')).toBeLessThan(order.indexOf('start b'));
+		expect(order.indexOf('start c')).toBeLessThan(order.indexOf('end a'));
+	});
 });
