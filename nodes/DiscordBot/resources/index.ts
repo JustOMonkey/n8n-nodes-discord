@@ -3,6 +3,7 @@ import { botResource } from './bot';
 import { commandResource } from './command';
 import { interactionResource } from './interaction';
 import { messageResource } from './message';
+import { roleResource } from './role';
 import { utilityResource } from './utility';
 
 /** Every resource of the Discord Bot node, in display order. */
@@ -11,5 +12,6 @@ export const RESOURCES: readonly ResourceDefinition[] = [
 	commandResource,
 	interactionResource,
 	messageResource,
+	roleResource,
 	utilityResource,
 ];
