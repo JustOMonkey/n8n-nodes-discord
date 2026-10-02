@@ -114,6 +114,66 @@ const OPTION_VALUES: INodeProperties[] = [
 	},
 ];
 
+const OPTIONS_COLLECTION: INodeProperties = {
+	displayName: 'Options',
+	name: 'options',
+	type: 'fixedCollection',
+	typeOptions: { multipleValues: true, sortable: true },
+	placeholder: 'Add Option',
+	default: {},
+	options: [{ displayName: 'Option', name: 'option', values: OPTION_VALUES }],
+};
+
+const NAME_AND_DESCRIPTION: INodeProperties[] = [
+	{
+		displayName: 'Name',
+		name: 'name',
+		type: 'string',
+		default: '',
+		description: 'Lowercase letters, digits, "-" and "_" only',
+	},
+	{ displayName: 'Description', name: 'description', type: 'string', default: '' },
+];
+
+const ENTRY_VALUES: INodeProperties[] = [
+	{
+		displayName: 'Type',
+		name: 'entryType',
+		type: 'options',
+		options: [
+			{ name: 'Subcommand', value: 'subcommand', description: '/command subcommand' },
+			{
+				name: 'Subcommand Group',
+				value: 'group',
+				description: '/command group subcommand',
+			},
+		],
+		default: 'subcommand',
+	},
+	...NAME_AND_DESCRIPTION,
+	{
+		...OPTIONS_COLLECTION,
+		displayOptions: { show: { entryType: ['subcommand'] } },
+	},
+	{
+		displayName: 'Subcommands',
+		name: 'subcommands',
+		type: 'fixedCollection',
+		typeOptions: { multipleValues: true, sortable: true },
+		placeholder: 'Add Subcommand',
+		default: {},
+		description: 'A group needs at least one subcommand',
+		displayOptions: { show: { entryType: ['group'] } },
+		options: [
+			{
+				displayName: 'Subcommand',
+				name: 'subcommand',
+				values: [...NAME_AND_DESCRIPTION, OPTIONS_COLLECTION],
+			},
+		],
+	},
+];
+
 function showing(property: INodeProperties, show: Show, extra: Show = {}): INodeProperties {
 	return { ...property, displayOptions: { show: { ...show, ...extra } } };
 }
@@ -152,17 +212,43 @@ export function commandProperties(show: CommandShow): INodeProperties[] {
 					{
 						name: 'Editor',
 						value: 'ui',
-						description: 'Flat options (text, number, user, channel…)',
+						description: 'Flat options, or subcommands and groups with Advanced Mode',
 					},
 					{
 						name: 'JSON',
 						value: 'json',
-						description: 'Discord option objects, needed for subcommands and groups',
+						description: 'Raw Discord option objects, for anything the editor cannot express',
 					},
 				],
 				default: 'ui',
 			},
 			show.slash,
+		),
+		showing(
+			{
+				displayName: 'Advanced Mode',
+				name: 'commandAdvancedMode',
+				type: 'boolean',
+				default: false,
+				description:
+					'Whether to build the command from subcommands and subcommand groups instead of flat options',
+			},
+			show.slash,
+			{ commandOptionsMode: ['ui'] },
+		),
+		showing(
+			{
+				displayName: 'Entries',
+				name: 'commandEntries',
+				type: 'fixedCollection',
+				typeOptions: { multipleValues: true, sortable: true },
+				placeholder: 'Add Subcommand or Group',
+				default: {},
+				description: 'Subcommands and groups can be mixed at this level',
+				options: [{ displayName: 'Entry', name: 'entry', values: ENTRY_VALUES }],
+			},
+			show.slash,
+			{ commandOptionsMode: ['ui'], commandAdvancedMode: [true] },
 		),
 		showing(
 			{
@@ -175,7 +261,7 @@ export function commandProperties(show: CommandShow): INodeProperties[] {
 				options: [{ displayName: 'Option', name: 'option', values: OPTION_VALUES }],
 			},
 			show.slash,
-			{ commandOptionsMode: ['ui'] },
+			{ commandOptionsMode: ['ui'], commandAdvancedMode: [false] },
 		),
 		showing(
 			{

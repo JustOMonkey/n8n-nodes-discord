@@ -6,7 +6,9 @@ import {
 	type Choice,
 	type CommandInput,
 	type CommandKind,
+	type EntryInput,
 	type FlatOptionKind,
+	type SubcommandInput,
 	type OptionInput,
 } from './definition';
 
@@ -66,6 +68,30 @@ function readOption(entry: JsonObject): OptionInput {
 	return option;
 }
 
+function readOptions(value: unknown): OptionInput[] {
+	return records(value, 'option').map(readOption);
+}
+
+function readSubcommand(entry: JsonObject): SubcommandInput {
+	return {
+		name: text(entry.name) ?? '',
+		description: text(entry.description) ?? '',
+		options: readOptions(entry.options),
+	};
+}
+
+function readEntry(entry: JsonObject): EntryInput {
+	if (entry.entryType === 'group') {
+		return {
+			type: 'group',
+			name: text(entry.name) ?? '',
+			description: text(entry.description) ?? '',
+			subcommands: records(entry.subcommands, 'subcommand').map(readSubcommand),
+		};
+	}
+	return { type: 'subcommand', ...readSubcommand(entry) };
+}
+
 function readLocalizations(raw: unknown, what: string): JsonObject | undefined {
 	if (raw === undefined || raw === '') {
 		return undefined;
@@ -88,16 +114,20 @@ export function readCommandInput(
 	const advanced = record(get('commandAdvanced', {}));
 	const slash = kind === 'slash';
 	const json = slash && get('commandOptionsMode', 'ui') === 'json';
+	const structured = slash && !json && get('commandAdvancedMode', false) === true;
 	const input: CommandInput = {
 		kind,
 		name: text(get('commandName', '')) ?? '',
 		description: slash ? (text(get('commandDescription', '')) ?? '') : '',
 		options:
-			slash && !json ? records(get('commandOptions', {}), 'option').map(readOption) : [],
+			slash && !json && !structured ? readOptions(get('commandOptions', {})) : [],
 		contexts: numbers(advanced.contexts),
 		integrationTypes: numbers(advanced.integrationTypes),
 		nsfw: flag(advanced.nsfw),
 	};
+	if (structured) {
+		input.entries = records(get('commandEntries', {}), 'entry').map(readEntry);
+	}
 	if (json) {
 		input.optionsJson = get('commandOptionsJson', '[]');
 	}

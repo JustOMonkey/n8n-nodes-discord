@@ -65,6 +65,95 @@ describe('readCommandInput', () => {
 		]);
 	});
 
+	it('builds subcommands and groups from the advanced editor', () => {
+		const input = readCommandInput(
+			source({
+				commandName: 'config',
+				commandDescription: 'Edit the config',
+				commandOptionsMode: 'ui',
+				commandAdvancedMode: true,
+				commandOptions: { option: [{ kind: 'string', name: 'ignored', description: 'x' }] },
+				commandEntries: {
+					entry: [
+						{
+							entryType: 'subcommand',
+							name: 'get',
+							description: 'Read a value',
+							options: {
+								option: [
+									{
+										kind: 'string',
+										name: 'key',
+										description: 'Key',
+										required: true,
+										autocomplete: true,
+										suggestions: { suggestion: [{ name: 'Theme', value: 'theme' }] },
+									},
+								],
+							},
+						},
+						{
+							entryType: 'group',
+							name: 'user',
+							description: 'User settings',
+							subcommands: {
+								subcommand: [
+									{ name: 'reset', description: 'Reset', options: { option: [] } },
+									{ name: 'set', description: 'Set', options: { option: [{ kind: 'user', name: 'who', description: 'Who' }] } },
+								],
+							},
+						},
+					],
+				},
+			}),
+			0,
+			'slash',
+		);
+		const built = buildCommand(input);
+		expect(built.body.options).toEqual([
+			{
+				type: 1,
+				name: 'get',
+				description: 'Read a value',
+				options: [{ type: 3, name: 'key', description: 'Key', required: true, autocomplete: true }],
+			},
+			{
+				type: 2,
+				name: 'user',
+				description: 'User settings',
+				options: [
+					{ type: 1, name: 'reset', description: 'Reset' },
+					{ type: 1, name: 'set', description: 'Set', options: [{ type: 6, name: 'who', description: 'Who' }] },
+				],
+			},
+		]);
+		expect(built.autocomplete).toEqual([
+			{ path: 'config get', option: 'key', suggestions: [{ name: 'Theme', value: 'theme' }] },
+		]);
+	});
+
+	it('keeps the flat options while Advanced Mode is off and lets JSON win over it', () => {
+		const flat = { commandName: 'x', commandDescription: 'x', commandEntries: { entry: [{ entryType: 'subcommand', name: 'a', description: 'a' }] } };
+		expect(readCommandInput(source({ ...flat, commandAdvancedMode: false }), 0, 'slash').entries).toBeUndefined();
+		const json = readCommandInput(
+			source({ ...flat, commandAdvancedMode: true, commandOptionsMode: 'json', commandOptionsJson: '[]' }),
+			0,
+			'slash',
+		);
+		expect(json.entries).toBeUndefined();
+		expect(json.optionsJson).toBe('[]');
+	});
+
+	it('reports a group without subcommands and a mix with flat options through the usual validation', () => {
+		const group = source({
+			commandName: 'x',
+			commandDescription: 'x',
+			commandAdvancedMode: true,
+			commandEntries: { entry: [{ entryType: 'group', name: 'g', description: 'g' }] },
+		});
+		expect(() => buildCommand(readCommandInput(group, 0, 'slash'))).toThrow(/at least one subcommand/);
+	});
+
 	it('takes the JSON options instead of the editor in JSON mode', () => {
 		const input = readCommandInput(
 			source({

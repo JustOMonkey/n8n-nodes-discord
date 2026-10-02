@@ -36,12 +36,25 @@ export interface OptionInput {
 	suggestions: Choice[];
 }
 
+export interface SubcommandInput {
+	name: string;
+	description: string;
+	options: OptionInput[];
+}
+
+/** A top-level entry of the advanced editor: a subcommand, or a group of subcommands. */
+export type EntryInput =
+	| ({ type: 'subcommand' } & SubcommandInput)
+	| { type: 'group'; name: string; description: string; subcommands: SubcommandInput[] };
+
 export interface CommandInput {
 	kind: CommandKind;
 	name: string;
 	description: string;
 	options: OptionInput[];
-	/** Raw Discord options (subcommands, groups…); replaces `options` when set. */
+	/** Subcommands and groups of the advanced editor; replaces `options` when set. */
+	entries?: EntryInput[];
+	/** Raw Discord options (subcommands, groups…); replaces `options` and `entries` when set. */
 	optionsJson?: unknown;
 	defaultMemberPermissions?: string;
 	contexts: number[];
@@ -231,6 +244,12 @@ function validateOptions(options: unknown, container: Container, location: strin
 			if (type === OptionType.SubcommandGroup && container !== 'command') {
 				fail(where, 'a group can only be at the top level');
 			}
+			if (
+				type === OptionType.SubcommandGroup &&
+				(!Array.isArray(option.options) || option.options.length === 0)
+			) {
+				fail(where, 'a group needs at least one subcommand');
+			}
 			validateOptions(
 				option.options ?? [],
 				type === OptionType.Subcommand ? 'subcommand' : 'group',
@@ -320,6 +339,28 @@ function flatOptionBody(option: OptionInput): JsonObject {
 	return body;
 }
 
+function subcommandBody(subcommand: SubcommandInput): JsonObject {
+	const body: JsonObject = {
+		type: OptionType.Subcommand,
+		name: subcommand.name.trim(),
+		description: subcommand.description.trim(),
+	};
+	if (subcommand.options.length > 0) body.options = subcommand.options.map(flatOptionBody);
+	return body;
+}
+
+function entryBody(entry: EntryInput): JsonObject {
+	if (entry.type === 'subcommand') {
+		return subcommandBody(entry);
+	}
+	return {
+		type: OptionType.SubcommandGroup,
+		name: entry.name.trim(),
+		description: entry.description.trim(),
+		options: entry.subcommands.map(subcommandBody),
+	};
+}
+
 function parseOptionsJson(raw: unknown): JsonObject[] {
 	const parsed = parseJsonValue(raw, 'Options JSON');
 	if (!Array.isArray(parsed)) {
@@ -389,10 +430,14 @@ export function buildCommand(input: CommandInput): BuiltCommand {
 	const body: JsonObject = { type: COMMAND_TYPES[input.kind], name };
 	if (input.kind === 'slash') {
 		body.description = input.description.trim();
-		const options =
-			input.optionsJson === undefined
-				? input.options.map(flatOptionBody)
-				: parseOptionsJson(input.optionsJson);
+		let options: JsonObject[];
+		if (input.optionsJson !== undefined) {
+			options = parseOptionsJson(input.optionsJson);
+		} else if (input.entries !== undefined) {
+			options = input.entries.map(entryBody);
+		} else {
+			options = input.options.map(flatOptionBody);
+		}
 		if (options.length > 0) {
 			body.options = options;
 		}

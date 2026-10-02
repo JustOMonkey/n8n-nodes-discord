@@ -26,6 +26,25 @@ describe('commandProperties', () => {
 		});
 	});
 
+	it('swaps the flat options for the entries editor with Advanced Mode', () => {
+		expect(byName('commandOptions')?.displayOptions?.show).toMatchObject({
+			commandAdvancedMode: [false],
+		});
+		expect(byName('commandEntries')?.displayOptions?.show).toMatchObject({
+			commandOptionsMode: ['ui'],
+			commandAdvancedMode: [true],
+		});
+		const entry = (byName('commandEntries')?.options?.[0] as { values: Array<{ name: string; options?: Array<{ value: string }> }> })
+			.values;
+		expect(entry.find((value) => value.name === 'entryType')?.options?.map((o) => o.value)).toEqual([
+			'subcommand',
+			'group',
+		]);
+		expect(entry.map((value) => value.name)).toEqual(
+			expect.arrayContaining(['name', 'description', 'options', 'subcommands']),
+		);
+	});
+
 	it('offers the nine flat option types', () => {
 		const collection = byName('commandOptions');
 		const values = (collection?.options?.[0] as { values: Array<{ name: string; options?: Array<{ value: string }> }> })

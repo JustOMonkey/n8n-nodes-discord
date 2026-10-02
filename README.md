@@ -64,8 +64,10 @@ the bot. One trigger handles one command.
   definition, the activation fails with Discord's message. **Existing Command** registers nothing and
   only routes the command you name.
 - Define flat options (text, number, user, channel, role, attachment…) in the editor, with choices,
-  limits and autocomplete. Switch **Options Mode** to JSON for subcommands and groups (Discord option
-  objects); add `n8n_suggestions` to an autocomplete option for static suggestions.
+  limits and autocomplete. Turn on **Advanced Mode** to build subcommands and subcommand groups in
+  the editor instead: each entry is a Subcommand (with its options) or a Subcommand Group (with its
+  subcommands). Deeply nested forms are cramped in n8n; **Options Mode → JSON** accepts raw Discord
+  option objects, and `n8n_suggestions` on an autocomplete option gives static suggestions.
 - **Scope**: global (takes a moment to appear) or a list of servers (instant). **Delete on
   Deactivation** removes the command from Discord when the workflow stops; it is off by default, and
   saving a workflow also deactivates it.

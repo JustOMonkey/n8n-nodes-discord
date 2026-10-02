@@ -221,6 +221,39 @@ describe('command interactions', () => {
 		]);
 	});
 
+	it('registers and routes subcommands built in Advanced Mode', async () => {
+		const { emitted } = await activate({
+			event: 'slashCommand',
+			commandMode: 'register',
+			commandName: 'config',
+			commandDescription: 'Edit the config',
+			commandOptionsMode: 'ui',
+			commandAdvancedMode: true,
+			commandEntries: {
+				entry: [
+					{
+						entryType: 'group',
+						name: 'user',
+						description: 'User settings',
+						subcommands: { subcommand: [{ name: 'reset', description: 'Reset' }] },
+					},
+				],
+			},
+			routing: 'rules',
+			'rules.rule': [{ outputName: 'Reset', operator: 'equals', value: 'config user reset', ack: 'default' }],
+		});
+		expect(posts()[0].body).toMatchObject({
+			options: [{ type: 2, name: 'user', options: [{ type: 1, name: 'reset' }] }],
+		});
+		client.emitPacket(
+			interactionPacket(
+				slashInteraction('config', [{ type: 2, name: 'user', options: [{ type: 1, name: 'reset' }] }]),
+			),
+		);
+		await vi.waitFor(() => expect(emitted).toHaveLength(1));
+		expect(emitted[0][0][0].json).toMatchObject({ command: { path: 'config user reset' } });
+	});
+
 	it('answers static suggestions without starting the workflow', async () => {
 		const { emitted } = await activate(CONFIG);
 		client.emitPacket(
