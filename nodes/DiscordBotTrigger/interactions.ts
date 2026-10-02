@@ -7,7 +7,7 @@ import { readModal } from '../../shared/builders/modal/read';
 import { text, type BuilderReadContext } from '../../shared/builders/params';
 import { matchesFilters, type TriggerFilters } from '../../shared/events/filters';
 import { objects, toDataObject } from '../../shared/events/json';
-import { interactionItem } from '../../shared/interactions/payload';
+import { interactionItem, isCommandEvent } from '../../shared/interactions/payload';
 import type { AckPlan, DeferKind, InteractionClaim } from '../../shared/interactions/router';
 import {
 	buildRouteTable,
@@ -61,8 +61,11 @@ async function readAckPlan(
 	eventName: string,
 	autoDefer: InteractionSettings['autoDefer'],
 ): Promise<AckPlan> {
-	const ephemeral = trigger.getNodeParameter('ackEphemeral', true) !== false;
-	switch (trigger.getNodeParameter('ack', 'deferUpdate')) {
+	const command = isCommandEvent(eventName);
+	const ephemeral = command
+		? trigger.getNodeParameter('ackEphemeral', false) === true
+		: trigger.getNodeParameter('ackEphemeral', true) !== false;
+	switch (trigger.getNodeParameter('ack', command ? 'deferReply' : 'deferUpdate')) {
 		case 'deferReply':
 			return { type: 'deferReply', ephemeral };
 		case 'reply':
@@ -116,7 +119,7 @@ export async function readInteractionSettings(
 	};
 }
 
-function overridePlan(override: AckOverride, settings: InteractionSettings): AckPlan {
+export function overridePlan(override: AckOverride, settings: InteractionSettings): AckPlan {
 	switch (override) {
 		case 'deferUpdate':
 			return { type: 'deferUpdate' };

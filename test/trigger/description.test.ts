@@ -77,7 +77,7 @@ const optionValues = (properties: INodeProperties | undefined) =>
 describe('interaction parameters', () => {
 	it('shows routing and acknowledgement only for interaction events', () => {
 		expect(property('routing')?.displayOptions?.show?.event).toEqual(INTERACTION_EVENTS);
-		expect(property('ack')?.displayOptions?.show?.event).toEqual(INTERACTION_EVENTS);
+		expect(property('ack')?.displayOptions?.show?.event).toEqual(COMPONENT_EVENTS);
 		expect(property('rules')?.displayOptions?.show).toMatchObject({
 			event: INTERACTION_EVENTS,
 			routing: ['rules'],
@@ -91,7 +91,7 @@ describe('interaction parameters', () => {
 			ack: ['reply'],
 		});
 		expect(property('modalFields')?.displayOptions?.show).toMatchObject({
-			event: ['buttonClick', 'selectMenu'],
+			event: ['buttonClick', 'selectMenu', 'slashCommand', 'userCommand', 'messageCommand'],
 			ack: ['modal'],
 		});
 	});

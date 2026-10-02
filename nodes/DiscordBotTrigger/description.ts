@@ -8,7 +8,12 @@ import {
 } from '../../shared/events/catalog';
 import { messageProperties } from '../../shared/builders/message/description';
 import { modalProperties } from '../../shared/builders/modal/description';
-import { INTERACTION_EVENTS } from '../../shared/interactions/payload';
+import { commandProperties } from '../../shared/commands/description';
+import {
+	COMMAND_EVENTS,
+	COMPONENT_EVENTS,
+	INTERACTION_EVENTS,
+} from '../../shared/interactions/payload';
 
 const MESSAGE_PAYLOAD_EVENTS = [
 	'messageCreate',
@@ -72,6 +77,8 @@ const INTENT_NOTICE_SUFFIX =
 
 const INTERACTION_EVENT_NAMES: string[] = [...INTERACTION_EVENTS];
 const ON_INTERACTION = { event: INTERACTION_EVENT_NAMES };
+const ON_COMPONENT = { event: [...COMPONENT_EVENTS] as string[] };
+const ON_COMMAND = { event: [...COMMAND_EVENTS] as string[] };
 
 const ACK_OPTIONS: INodePropertyOptions[] = [
 	{
@@ -88,7 +95,7 @@ const ACK_OPTIONS: INodePropertyOptions[] = [
 	{
 		name: 'Show Modal',
 		value: 'modal',
-		description: 'Opens the modal defined below (buttons and select menus only)',
+		description: 'Opens the modal defined below (buttons, select menus and commands)',
 	},
 	{
 		name: 'Workflow Responds',
@@ -97,6 +104,10 @@ const ACK_OPTIONS: INodePropertyOptions[] = [
 			'The workflow answers with the Interaction actions; deferred automatically after the delay set in Options',
 	},
 ];
+
+const COMMAND_ACK_OPTIONS: INodePropertyOptions[] = ACK_OPTIONS.filter(
+	(option) => option.value !== 'deferUpdate',
+);
 
 const ACK_OVERRIDE_OPTIONS: INodePropertyOptions[] = [
 	{ name: 'Defer Reply', value: 'deferReply' },
@@ -202,7 +213,17 @@ const INTERACTION_PROPERTIES: INodeProperties[] = [
 		options: ACK_OPTIONS,
 		default: 'deferUpdate',
 		description: 'How the bot answers Discord within 3 seconds, before the workflow runs',
-		displayOptions: { show: ON_INTERACTION },
+		displayOptions: { show: ON_COMPONENT },
+	},
+	{
+		displayName: 'Acknowledge',
+		name: 'ack',
+		type: 'options',
+		noDataExpression: true,
+		options: COMMAND_ACK_OPTIONS,
+		default: 'deferReply',
+		description: 'How the bot answers Discord within 3 seconds, before the workflow runs',
+		displayOptions: { show: ON_COMMAND },
 	},
 	{
 		displayName: 'Ephemeral',
@@ -210,45 +231,129 @@ const INTERACTION_PROPERTIES: INodeProperties[] = [
 		type: 'boolean',
 		default: true,
 		description: 'Whether only the user who clicked sees the answer',
-		displayOptions: { show: { ...ON_INTERACTION, ack: ['deferReply', 'reply'] } },
+		displayOptions: { show: { ...ON_COMPONENT, ack: ['deferReply', 'reply'] } },
+	},
+	{
+		displayName: 'Ephemeral',
+		name: 'ackEphemeral',
+		type: 'boolean',
+		default: false,
+		description: 'Whether only the user of the command sees the answer',
+		displayOptions: { show: { ...ON_COMMAND, ack: ['deferReply', 'reply'] } },
 	},
 	...messageProperties({ ...ON_INTERACTION, ack: ['reply'] }),
-	...modalProperties({ event: ['buttonClick', 'selectMenu'], ack: ['modal'] }),
+	...modalProperties({ event: ['buttonClick', 'selectMenu', ...COMMAND_EVENTS], ack: ['modal'] }),
+	{
+		displayName: 'Command Mode',
+		name: 'commandMode',
+		type: 'options',
+		noDataExpression: true,
+		options: [
+			{
+				name: 'Existing Command',
+				value: 'existing',
+				description: 'Only route a command registered elsewhere, by name',
+			},
+			{
+				name: 'Register Command',
+				value: 'register',
+				description: 'Create or update the command when the workflow is activated',
+			},
+		],
+		default: 'register',
+		displayOptions: { show: ON_COMMAND },
+	},
+	...commandProperties({
+		name: ON_COMMAND,
+		definition: { ...ON_COMMAND, commandMode: ['register'] },
+		slash: { event: ['slashCommand'], commandMode: ['register'] },
+	}),
+	{
+		displayName: 'Scope',
+		name: 'commandScope',
+		type: 'options',
+		noDataExpression: true,
+		options: [
+			{ name: 'Global', value: 'global', description: 'Every server, and DMs; takes a moment to appear' },
+			{ name: 'Servers', value: 'guilds', description: 'Only the servers listed below; instant' },
+		],
+		default: 'global',
+		displayOptions: { show: { ...ON_COMMAND, commandMode: ['register'] } },
+	},
+	{
+		displayName: 'Server IDs',
+		name: 'commandGuildIds',
+		type: 'string',
+		default: '',
+		description: 'Comma-separated server IDs where the command is registered',
+		displayOptions: { show: { ...ON_COMMAND, commandMode: ['register'], commandScope: ['guilds'] } },
+	},
+	{
+		displayName: 'Delete on Deactivation',
+		name: 'commandDeleteOnDeactivate',
+		type: 'boolean',
+		default: false,
+		description:
+			'Whether to delete the command from Discord when the workflow is deactivated; saving a workflow also deactivates it',
+		displayOptions: { show: { ...ON_COMMAND, commandMode: ['register'] } },
+	},
+	{
+		displayName: 'Autocomplete Output',
+		name: 'autocompleteOutput',
+		type: 'boolean',
+		default: false,
+		description:
+			'Whether autocomplete options without static suggestions are sent to an extra Autocomplete output; answer them with Interaction → Autocomplete Choices',
+		displayOptions: { show: { event: ['slashCommand'] } },
+	},
 ];
 
 interface InteractionOutputParameters {
 	event?: unknown;
 	routing?: unknown;
 	fallback?: unknown;
+	autocompleteOutput?: unknown;
 	rules?: { rule?: Array<{ outputName?: unknown }> };
 }
 
 /**
- * Outputs of the trigger: one per rule (plus Fallback) for routed interaction events.
+ * Outputs of the trigger: one per rule (plus Fallback) for routed interaction events, and an
+ * Autocomplete output for slash commands that ask for one.
  * n8n evaluates this function from its source text, so it must not use anything outside it.
  */
 export function interactionOutputs(
 	parameters: InteractionOutputParameters,
 ): Array<{ type: 'main'; displayName?: string }> {
-	const interactionEvents = ['buttonClick', 'selectMenu', 'modalSubmit'];
-	if (
-		interactionEvents.indexOf(String(parameters.event)) === -1 ||
-		parameters.routing !== 'rules'
-	) {
+	const components = ['buttonClick', 'selectMenu', 'modalSubmit'];
+	const commands = ['slashCommand', 'userCommand', 'messageCommand'];
+	const event = String(parameters.event);
+	if (components.indexOf(event) === -1 && commands.indexOf(event) === -1) {
 		return [{ type: 'main' }];
 	}
-	const rules = (parameters.rules && parameters.rules.rule) || [];
-	const outputs: Array<{ type: 'main'; displayName: string }> = rules.map((rule, index) => ({
-		type: 'main',
-		displayName:
-			typeof rule.outputName === 'string' && rule.outputName.trim() !== ''
-				? rule.outputName.trim()
-				: 'Rule ' + (index + 1),
-	}));
-	if (parameters.fallback === true) {
-		outputs.push({ type: 'main', displayName: 'Fallback' });
+	const autocomplete = event === 'slashCommand' && parameters.autocompleteOutput === true;
+	const outputs: Array<{ type: 'main'; displayName?: string }> = [];
+	if (parameters.routing === 'rules') {
+		const rules = (parameters.rules && parameters.rules.rule) || [];
+		rules.forEach((rule, index) => {
+			outputs.push({
+				type: 'main',
+				displayName:
+					typeof rule.outputName === 'string' && rule.outputName.trim() !== ''
+						? rule.outputName.trim()
+						: 'Rule ' + (index + 1),
+			});
+		});
+		if (parameters.fallback === true) {
+			outputs.push({ type: 'main', displayName: 'Fallback' });
+		}
 	}
-	return outputs.length > 0 ? outputs : [{ type: 'main' }];
+	if (outputs.length === 0) {
+		outputs.push(autocomplete ? { type: 'main', displayName: 'Command' } : { type: 'main' });
+	}
+	if (autocomplete) {
+		outputs.push({ type: 'main', displayName: 'Autocomplete' });
+	}
+	return outputs;
 }
 
 export const triggerProperties: INodeProperties[] = [
