@@ -10,6 +10,7 @@ import { DiscordConnectionRegistry } from '../../shared/connection/registry';
 import { getString, isJsonObject, objects, type JsonObject } from '../../shared/events/json';
 
 const CACHE_TTL_MS = 30_000;
+const MAX_CACHE_ENTRIES = 200;
 const MAX_GUILDS_SCANNED = 10;
 const cache = new Map<string, { expires: number; value: JsonObject[] }>();
 
@@ -27,6 +28,25 @@ export function clearListCache(): void {
 	cache.clear();
 }
 
+/** Drops expired entries, then the oldest ones, so the cache stays small. */
+function pruneCache(): void {
+	if (cache.size <= MAX_CACHE_ENTRIES) {
+		return;
+	}
+	const now = Date.now();
+	for (const [key, entry] of cache) {
+		if (entry.expires <= now) cache.delete(key);
+	}
+	for (const key of cache.keys()) {
+		if (cache.size <= MAX_CACHE_ENTRIES) break;
+		cache.delete(key);
+	}
+}
+
+export function cacheSize(): number {
+	return cache.size;
+}
+
 /** GET with a 30 s cache keyed by REST client and route, so typing in the list stays cheap. */
 async function cachedList(
 	rest: RestLike,
@@ -41,6 +61,7 @@ async function cachedList(
 	}
 	const value = objects(pick(await rest.get(route)));
 	cache.set(cacheKey, { expires: Date.now() + CACHE_TTL_MS, value });
+	pruneCache();
 	return value;
 }
 
@@ -166,4 +187,83 @@ export async function searchChannels(
 				paginationToken,
 			),
 	);
+}
+
+export async function listRoles(
+	rest: RestLike,
+	guildId: string,
+	filter?: string,
+): Promise<INodeListSearchItems[]> {
+	const roles = await cachedList(rest, Routes.guildRoles(guildId), keyOf(rest), (body) => body);
+	return [...roles]
+		.sort((a, b) => Number(b.position ?? 0) - Number(a.position ?? 0))
+		.map((role) => ({ name: getString(role, 'name') ?? '', value: getString(role, 'id') ?? '' }))
+		.filter((role) => role.value !== '' && matches(role.name, filter));
+}
+
+function memberItem(member: JsonObject): INodeListSearchItems | undefined {
+	const user = isJsonObject(member.user) ? member.user : undefined;
+	const id = user === undefined ? undefined : getString(user, 'id');
+	if (user === undefined || id === undefined) {
+		return undefined;
+	}
+	const username = getString(user, 'username') ?? id;
+	const display = getString(member, 'nick') ?? getString(user, 'global_name') ?? username;
+	return { name: `${display} (@${username})`, value: id };
+}
+
+/**
+ * Members whose name starts with the filter. Without a filter the first members are listed;
+ * that needs the members intent, so a refusal gives an empty list instead of breaking the form.
+ */
+export async function listMembers(
+	rest: RestLike,
+	guildId: string,
+	filter?: string,
+): Promise<INodeListSearchItems[]> {
+	const typed = filter?.trim() ?? '';
+	try {
+		const members =
+			typed === ''
+				? await rest.get(Routes.guildMembers(guildId), {
+						query: new URLSearchParams({ limit: '25' }),
+					})
+				: await rest.get(Routes.guildMembersSearch(guildId), {
+						query: new URLSearchParams({ query: typed, limit: '25' }),
+					});
+		return objects(members)
+			.map(memberItem)
+			.filter((item): item is INodeListSearchItems => item !== undefined);
+	} catch {
+		return [];
+	}
+}
+
+function currentGuild(context: ILoadOptionsFunctions): string | undefined {
+	const guild = context.getCurrentNodeParameter('guild', { extractValue: true });
+	return typeof guild === 'string' && guild.trim() !== '' ? guild.trim() : undefined;
+}
+
+export async function searchRoles(
+	this: ILoadOptionsFunctions,
+	filter?: string,
+): Promise<INodeListSearchResult> {
+	const guild = currentGuild(this);
+	if (guild === undefined) {
+		return { results: [] };
+	}
+	return { results: await withListRest(this, async (rest) => await listRoles(rest, guild, filter)) };
+}
+
+export async function searchMembers(
+	this: ILoadOptionsFunctions,
+	filter?: string,
+): Promise<INodeListSearchResult> {
+	const guild = currentGuild(this);
+	if (guild === undefined) {
+		return { results: [] };
+	}
+	return {
+		results: await withListRest(this, async (rest) => await listMembers(rest, guild, filter)),
+	};
 }

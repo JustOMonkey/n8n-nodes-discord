@@ -1,9 +1,12 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import {
+	cacheSize,
 	channelPage,
 	clearListCache,
 	listChannels,
 	listGuilds,
+	listMembers,
+	listRoles,
 } from '../../nodes/DiscordBot/listSearch';
 import { FakeRest, type RecordedCall } from '../helpers/fakeRest';
 
@@ -96,5 +99,44 @@ describe('channelPage (final review)', () => {
 	it('lists only the chosen server', async () => {
 		const page = await channelPage(manyServers() as never, '100000000000000003');
 		expect(page).toEqual({ results: [{ name: 'Server 3 › #chat-3', value: 'c3' }] });
+	});
+});
+
+describe('role and member lists', () => {
+	const G = '111111111111111111';
+
+	it('lists the roles of a server, highest first, filtered by name', async () => {
+		const fake = new FakeRest().respond('GET', `/guilds/${G}/roles`, [
+			{ id: '1', name: 'Member', position: 1 },
+			{ id: '2', name: 'Admin', position: 5 },
+		]);
+		expect(await listRoles(fake as never, G)).toEqual([
+			{ name: 'Admin', value: '2' },
+			{ name: 'Member', value: '1' },
+		]);
+		expect(await listRoles(fake as never, G, 'mem')).toEqual([{ name: 'Member', value: '1' }]);
+	});
+
+	it('searches members by name and falls back to an empty list without the members intent', async () => {
+		const fake = new FakeRest().respond('GET', `/guilds/${G}/members/search`, [
+			{ nick: 'Bobby', user: { id: '9', username: 'bob' } },
+			{ user: { id: '8', username: 'amy', global_name: 'Amy' } },
+		]);
+		expect(await listMembers(fake as never, G, 'b')).toEqual([
+			{ name: 'Bobby (@bob)', value: '9' },
+			{ name: 'Amy (@amy)', value: '8' },
+		]);
+		expect(fake.calls[0].query).toEqual({ query: 'b', limit: '25' });
+		const refused = new FakeRest().respond('GET', `/guilds/${G}/members`, new Error('Missing Access'));
+		expect(await listMembers(refused as never, G)).toEqual([]);
+	});
+
+	it('does not let the list cache grow without bound', async () => {
+		clearListCache();
+		const fake = new FakeRest().respond('GET', /\/roles$/, []);
+		for (let guild = 0; guild < 300; guild += 1) {
+			await listRoles(fake as never, String(100000000000000000n + BigInt(guild)));
+		}
+		expect(cacheSize()).toBeLessThanOrEqual(200);
 	});
 });

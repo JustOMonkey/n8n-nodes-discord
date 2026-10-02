@@ -28,7 +28,13 @@ export function findOperation(
 /** The operation selector of a resource plus the parameters of each of its operations. */
 export function resourceProperties(resource: ResourceDefinition): INodeProperties[] {
 	const sorted = [...resource.operations].sort((a, b) => a.name.localeCompare(b.name));
-	const defaultOperation = sorted[0]?.value ?? '';
+	// A resource opens on a read, never on a write or a deletion that happens to sort first.
+	const defaultOperation =
+		(
+			sorted.find((operation) => operation.value === 'get') ??
+			sorted.find((operation) => operation.value === 'getMany') ??
+			sorted[0]
+		)?.value ?? '';
 	return [
 		{
 			displayName: 'Operation',

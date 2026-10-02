@@ -6,6 +6,7 @@ import { parseJsonValue } from '../../../shared/commands/definition';
 import { parseIdList } from '../../../shared/events/filters';
 import { isJsonObject, type JsonObject } from '../../../shared/events/json';
 import type { OperationContext } from '../context';
+import { readImage } from './images';
 
 /** One field of a request body, offered in an Update Fields (or Fields) collection. */
 export interface BodyField {
@@ -99,6 +100,25 @@ export function dateTimeField(
 				throw new DiscordInputError(`${displayName}: "${raw}" is not a date`);
 			}
 			body[key] = date.toISOString();
+		},
+	};
+}
+
+/** An image (binary property, URL or data URI); empty removes it (null). */
+export function imageField(
+	name: string,
+	displayName: string,
+	key: string,
+	description?: string,
+): BodyField {
+	return {
+		property: textProperty(
+			name,
+			displayName,
+			description ?? 'Binary property name, image URL or data URI; PNG, JPEG, GIF or WebP',
+		),
+		write: async (body, value, context, itemIndex) => {
+			body[key] = await readImage(context, itemIndex, value);
 		},
 	};
 }

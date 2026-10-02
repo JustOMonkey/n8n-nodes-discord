@@ -21,11 +21,12 @@ const idMode = (placeholder: string) => ({
 	],
 });
 
-export function guildLocator(): INodeProperties {
+export function guildLocator(required = false): INodeProperties {
 	return {
 		displayName: 'Server',
 		name: 'guild',
 		type: 'resourceLocator',
+		...(required ? { required: true } : {}),
 		default: { mode: 'list', value: '' },
 		modes: [
 			{
@@ -168,4 +169,60 @@ export function readMessageRef(
 		channelId: readChannelId(context, itemIndex),
 		messageId: parseSnowflake(message.value, 'Message'),
 	};
+}
+
+function listAndIdLocator(
+	name: string,
+	displayName: string,
+	searchListMethod: string,
+	placeholder: string,
+): INodeProperties {
+	return {
+		displayName,
+		name,
+		type: 'resourceLocator',
+		required: true,
+		default: { mode: 'list', value: '' },
+		modes: [
+			{
+				displayName: 'From List',
+				name: 'list',
+				type: 'list',
+				typeOptions: { searchListMethod, searchable: true },
+			},
+			idMode(placeholder),
+		],
+	};
+}
+
+/** A role of the chosen server (the `guild` parameter). */
+export function roleLocator(name = 'role', displayName = 'Role'): INodeProperties {
+	return listAndIdLocator(name, displayName, 'searchRoles', '444444444444444444');
+}
+
+/** A member of the chosen server (the `guild` parameter), searched by name. */
+export function memberLocator(name = 'member', displayName = 'Member'): INodeProperties {
+	return listAndIdLocator(name, displayName, 'searchMembers', '333333333333333333');
+}
+
+/** A Discord ID from a locator or a plain string parameter; mentions are accepted. */
+export function readId(
+	context: OperationContext,
+	itemIndex: number,
+	name: string,
+	what: string,
+): string {
+	return parseSnowflake(locatorValue(context.getNodeParameter(name, itemIndex, '')).value, what);
+}
+
+export function requireGuildId(
+	context: OperationContext,
+	itemIndex: number,
+	name = 'guild',
+): string {
+	const id = readGuildId(context, itemIndex, name);
+	if (id === undefined) {
+		throw new DiscordInputError('Pick a server', 'Choose it from the list or paste its ID');
+	}
+	return id;
 }

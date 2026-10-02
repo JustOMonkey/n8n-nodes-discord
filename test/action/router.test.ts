@@ -1,6 +1,6 @@
 import type { IExecuteFunctions, INodeExecutionData } from 'n8n-workflow';
 import { describe, expect, it, vi } from 'vitest';
-import { runOperations } from '../../nodes/DiscordBot/router';
+import { resourceProperties, runOperations } from '../../nodes/DiscordBot/router';
 import type { ResourceDefinition } from '../../nodes/DiscordBot/types';
 import { DiscordInputError } from '../../shared/api/errors';
 import { fakeContext, TEST_NODE } from '../helpers/fakeContext';
@@ -79,5 +79,29 @@ describe('runOperations', () => {
 		await expect(runOperations(fn, resources, contextFactory)).rejects.toThrow(
 			'Unsupported operation nope › nope',
 		);
+	});
+});
+
+describe('default operation', () => {
+	const operation = (value: string, name: string) => ({
+		value,
+		name,
+		action: name,
+		description: name,
+		needsCredentials: true,
+		properties: [],
+		execute: async () => ({ json: {} }),
+	});
+	const pick = (...operations: Array<[string, string]>) =>
+		resourceProperties({
+			value: 'r',
+			name: 'R',
+			operations: operations.map(([value, name]) => operation(value, name)),
+		})[0].default;
+
+	it('opens on Get, then Get Many, then the first operation alphabetically', () => {
+		expect(pick(['crosspost', 'Crosspost'], ['get', 'Get'], ['getMany', 'Get Many'])).toBe('get');
+		expect(pick(['ban', 'Ban'], ['getMany', 'Get Many'])).toBe('getMany');
+		expect(pick(['send', 'Send'], ['ban', 'Ban'])).toBe('ban');
 	});
 });

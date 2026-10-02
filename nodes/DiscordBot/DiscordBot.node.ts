@@ -7,7 +7,7 @@ import {
 	type IWebhookFunctions,
 	type IWebhookResponseData,
 } from 'n8n-workflow';
-import { searchChannels, searchGuilds } from './listSearch';
+import { searchChannels, searchGuilds, searchMembers, searchRoles } from './listSearch';
 import { RESOURCES } from './resources';
 import { sendAndWaitOutputs } from './resources/message/sendAndWait/description';
 import { sendAndWaitWebhook } from './resources/message/sendAndWait/webhook';
@@ -69,6 +69,8 @@ export class DiscordBot implements INodeType {
 		listSearch: {
 			searchGuilds,
 			searchChannels,
+			searchRoles,
+			searchMembers,
 		},
 	};
 

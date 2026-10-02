@@ -1,5 +1,14 @@
 import { describe, expect, it } from 'vitest';
-import { readChannelId, readGuildId, readMessageRef } from '../../nodes/DiscordBot/locators';
+import {
+	guildLocator,
+	memberLocator,
+	readChannelId,
+	readGuildId,
+	readId,
+	readMessageRef,
+	requireGuildId,
+	roleLocator,
+} from '../../nodes/DiscordBot/locators';
 import { fakeContext } from '../helpers/fakeContext';
 
 const rl = (mode: string, value: string) => ({ __rl: true, mode, value });
@@ -60,5 +69,41 @@ describe('locators (Review Focus 2)', () => {
 				0,
 			),
 		).toThrow('Channel must be a Discord ID');
+	});
+});
+
+describe('role, member and id locators', () => {
+	it('offers a list and an ID mode, searching with the dedicated list methods', () => {
+		type Mode = { name: string; typeOptions?: { searchListMethod?: string } };
+		const role = roleLocator();
+		expect(role.type).toBe('resourceLocator');
+		expect((role.modes as Mode[]).map((mode) => [mode.name, mode.typeOptions?.searchListMethod])).toEqual([
+			['list', 'searchRoles'],
+			['id', undefined],
+		]);
+		expect((memberLocator().modes as Mode[])[0].typeOptions?.searchListMethod).toBe('searchMembers');
+	});
+
+	it('reads an ID typed as a mention or a plain value', () => {
+		const context = fakeContext({
+			role: { mode: 'id', value: '<@&444444444444444444>' },
+			userId: '333333333333333333',
+		});
+		expect(readId(context, 0, 'role', 'Role')).toBe('444444444444444444');
+		expect(readId(context, 0, 'userId', 'User')).toBe('333333333333333333');
+		expect(() => readId(fakeContext({ userId: 'abc' }), 0, 'userId', 'User')).toThrow(
+			/User must be a Discord ID/,
+		);
+	});
+
+	it('requires a server and can mark the server locator as required', () => {
+		expect(() => requireGuildId(fakeContext({ guild: { mode: 'list', value: '' } }), 0)).toThrow(
+			/server/i,
+		);
+		expect(
+			requireGuildId(fakeContext({ guild: { mode: 'id', value: '111111111111111111' } }), 0),
+		).toBe('111111111111111111');
+		expect(guildLocator(true).required).toBe(true);
+		expect(guildLocator().required).not.toBe(true);
 	});
 });
