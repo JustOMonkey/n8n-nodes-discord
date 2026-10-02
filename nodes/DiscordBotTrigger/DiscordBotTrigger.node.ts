@@ -1,23 +1,32 @@
 import {
 	NodeOperationError,
 	type IDataObject,
+	type INodeExecutionData,
 	type INodeType,
 	type INodeTypeDescription,
 	type ITriggerFunctions,
 	type ITriggerResponse,
 } from 'n8n-workflow';
-import { DiscordInputError } from '../../shared/api/errors';
-import { isInteractionEvent } from '../../shared/interactions/payload';
+import { DiscordInputError, toNodeError } from '../../shared/api/errors';
 import type { InteractionClaim } from '../../shared/interactions/router';
+import { createCommandClaim, readCommandSettings, type CommandSettings } from './commands';
 import {
 	createClaim,
 	outputsWith,
 	readInteractionSettings,
 	type InteractionSettings,
 } from './interactions';
+import {
+	claimCommand,
+	commandKeys,
+	registerCommand,
+	unregisterCommands,
+	type RegisteredCommand,
+} from '../../shared/commands/register';
+import { connectionKey, parseCredentials } from '../../shared/connection/options';
+import { isCommandEvent, isInteractionEvent } from '../../shared/interactions/payload';
 import type { Subscriber } from '../../shared/connection/DiscordConnection';
 import { connectionNodeError, describeError } from '../../shared/connection/errors';
-import { parseCredentials } from '../../shared/connection/options';
 import { DiscordConnectionRegistry } from '../../shared/connection/registry';
 import { fallbackWaitingBaseUrl } from '../../shared/sendAndWait/codec';
 import { getEventDefinition } from '../../shared/events/catalog';
@@ -85,22 +94,27 @@ export class DiscordBotTrigger implements INodeType {
 			this.saveFailedExecution(new NodeOperationError(this.getNode(), describeError(error)));
 
 		let interactions: InteractionClaim | undefined;
+		let command: CommandSettings | undefined;
 		if (isInteractionEvent(definition.name)) {
 			let interactionSettings: InteractionSettings;
 			try {
+				if (isCommandEvent(definition.name)) {
+					command = readCommandSettings(this, definition.name);
+				}
 				interactionSettings = await readInteractionSettings(this, definition.name, settings);
 			} catch (error) {
 				throw new NodeOperationError(this.getNode(), describeError(error), {
 					description: error instanceof DiscordInputError ? error.hint : undefined,
 				});
 			}
-			const outputCount = interactionSettings.routes.outputCount;
-			interactions = createClaim({
+			const outputCount =
+				interactionSettings.routes.outputCount + (command?.autocompleteOutput ? 1 : 0);
+			const claimOptions = {
 				settings: interactionSettings,
 				testMode: this.getMode() === 'manual',
 				scope: parseFilters(rawFilters, ['guild', 'channel', 'scope'], false),
 				permissions: parseFilters(rawFilters, ['user', 'role'], false),
-				emit: (output, item) => {
+				emit: (output: number, item: INodeExecutionData) => {
 					if (!active) {
 						return;
 					}
@@ -110,7 +124,44 @@ export class DiscordBotTrigger implements INodeType {
 						reportFailure(error);
 					}
 				},
-			});
+			};
+			interactions =
+				command === undefined
+					? createClaim(claimOptions)
+					: createCommandClaim({ ...claimOptions, command });
+		}
+
+		// Registered before subscribing: a refused definition fails the activation and leaves no
+		// gateway subscription or claim behind.
+		let registered: RegisteredCommand[] = [];
+		let releaseCommand: (() => void) | undefined;
+		const registry = DiscordConnectionRegistry.global();
+		const built = command?.built;
+		if (command !== undefined && built !== undefined) {
+			let failure: unknown;
+			try {
+				registered = await registry.withRest(
+					options,
+					async (rest) => await registerCommand(rest, built.body, command.guildIds),
+				);
+			} catch (error) {
+				failure = error;
+			}
+			if (failure !== undefined) {
+				throw toNodeError(this.getNode(), failure, 0);
+			}
+			// The test run of a command that is already active is not a duplicate.
+			if (this.getMode() !== 'manual') {
+				const claim = claimCommand(
+					commandKeys(connectionKey(options.token), built.body, command.guildIds),
+				);
+				releaseCommand = claim.release;
+				if (claim.duplicate) {
+					this.logger.warn(
+						`Another active Discord Bot Trigger registers the same command "${command.name}"; only one of them receives its interactions`,
+					);
+				}
+			}
 		}
 
 		const subscriber: Subscriber = {
@@ -143,17 +194,35 @@ export class DiscordBotTrigger implements INodeType {
 			false,
 		);
 
-		let unsubscribe: () => void;
+		let unsubscribe: () => void = () => undefined;
+		let subscribeFailure: unknown;
 		try {
-			unsubscribe = await DiscordConnectionRegistry.global().subscribe(options, subscriber);
+			unsubscribe = await registry.subscribe(options, subscriber);
 		} catch (error) {
-			throw connectionNodeError(this.getNode(), error);
+			subscribeFailure = error;
+		}
+		if (subscribeFailure !== undefined) {
+			releaseCommand?.();
+			throw connectionNodeError(this.getNode(), subscribeFailure);
 		}
 
 		return {
 			closeFunction: async () => {
 				active = false;
 				unsubscribe();
+				releaseCommand?.();
+				if (command?.deleteOnDeactivate === true && registered.length > 0) {
+					try {
+						await registry.withRest(
+							options,
+							async (rest) => await unregisterCommands(rest, registered),
+						);
+					} catch (error) {
+						this.logger.warn(
+							`Could not delete the command "${command.name}" on deactivation: ${describeError(error)}`,
+						);
+					}
+				}
 			},
 		};
 	}
