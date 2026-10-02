@@ -43,6 +43,13 @@ describe('normalizeChoices', () => {
 		expect(normalizeChoices('["x"]')).toEqual([{ name: 'x', value: 'x' }]);
 	});
 
+	it('cuts names and string values of an answer to 100 characters', () => {
+		const long = 'x'.repeat(150);
+		expect(normalizeChoices([{ name: long, value: long }])).toEqual([
+			{ name: 'x'.repeat(100), value: 'x'.repeat(100) },
+		]);
+	});
+
 	it('uses the value as name when the name is missing and keeps at most 25', () => {
 		expect(normalizeChoices([{ value: 'k' }])).toEqual([{ name: 'k', value: 'k' }]);
 		expect(normalizeChoices(Array.from({ length: 30 }, (_, index) => `c${index}`))).toHaveLength(25);

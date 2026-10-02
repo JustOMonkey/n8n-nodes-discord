@@ -135,6 +135,8 @@ export class DiscordBotTrigger implements INodeType {
 		// gateway subscription or claim behind.
 		let registered: RegisteredCommand[] = [];
 		let releaseCommand: (() => void) | undefined;
+		// Never delete from a test run or a command another active trigger also registers.
+		let mayDelete = false;
 		const registry = DiscordConnectionRegistry.global();
 		const built = command?.built;
 		if (command !== undefined && built !== undefined) {
@@ -156,6 +158,7 @@ export class DiscordBotTrigger implements INodeType {
 					commandKeys(connectionKey(options.token), built.body, command.guildIds),
 				);
 				releaseCommand = claim.release;
+					mayDelete = !claim.duplicate;
 				if (claim.duplicate) {
 					this.logger.warn(
 						`Another active Discord Bot Trigger registers the same command "${command.name}"; only one of them receives its interactions`,
@@ -211,7 +214,7 @@ export class DiscordBotTrigger implements INodeType {
 				active = false;
 				unsubscribe();
 				releaseCommand?.();
-				if (command?.deleteOnDeactivate === true && registered.length > 0) {
+				if (mayDelete && command?.deleteOnDeactivate === true && registered.length > 0) {
 					try {
 						await registry.withRest(
 							options,

@@ -85,6 +85,14 @@ describe('Command resource', () => {
 		expect(rest.calls.find((call) => call.method === 'PATCH')?.body).toEqual({
 			name: 'ping',
 			description: 'Ping',
+			// What the node leaves empty is cleared explicitly, a PATCH keeps the rest.
+			options: [],
+			default_member_permissions: null,
+			nsfw: false,
+			name_localizations: null,
+			description_localizations: null,
+			contexts: null,
+			integration_types: null,
 		});
 	});
 

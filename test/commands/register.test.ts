@@ -38,6 +38,14 @@ describe('registerCommand', () => {
 		]);
 	});
 
+	it('asks for the localizations so a translated command can match', async () => {
+		const fake = rest();
+		await registerCommand(fake as never, body, []);
+		expect(fake.calls.find((call) => call.method === 'GET' && call.route.endsWith('/commands'))?.query).toEqual({
+			with_localizations: 'true',
+		});
+	});
+
 	it('does not touch a command that already matches', async () => {
 		const live = {
 			id: 'old1',

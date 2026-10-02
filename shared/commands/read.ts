@@ -36,6 +36,10 @@ function pairs(value: unknown, key: string, numeric: boolean): Choice[] {
 	});
 }
 
+function finite(value: unknown): number | undefined {
+	return typeof value === 'number' && Number.isFinite(value) ? value : undefined;
+}
+
 function readOption(entry: JsonObject): OptionInput {
 	const kind = KINDS.find((candidate) => candidate === entry.kind) ?? 'string';
 	const numeric = kind === 'integer' || kind === 'number';
@@ -51,8 +55,8 @@ function readOption(entry: JsonObject): OptionInput {
 		suggestions: pairs(entry.suggestions, 'suggestion', false),
 	};
 	const optional = {
-		minValue: integer(limits.minValue),
-		maxValue: integer(limits.maxValue),
+		minValue: kind === 'integer' ? integer(limits.minValue) : finite(limits.minValue),
+		maxValue: kind === 'integer' ? integer(limits.maxValue) : finite(limits.maxValue),
 		minLength: integer(limits.minLength),
 		maxLength: integer(limits.maxLength),
 	};

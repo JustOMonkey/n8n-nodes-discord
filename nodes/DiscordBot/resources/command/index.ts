@@ -133,7 +133,18 @@ const edit = operation(
 	[COMMAND_ID, COMMAND_TYPE, ...SCOPE, ...DEFINITION],
 	async (context, itemIndex) => {
 		const id = commandId(context, itemIndex);
-		const body = withoutKeys(definitionBody(context, itemIndex), ['type']);
+		const built = withoutKeys(definitionBody(context, itemIndex), ['type']);
+		const slash = context.getNodeParameter('commandType', itemIndex, 'slash') === 'slash';
+		// A PATCH keeps what it does not mention: say explicitly what the node left empty.
+		const body: JsonObject = {
+			default_member_permissions: null,
+			nsfw: false,
+			name_localizations: null,
+			contexts: null,
+			integration_types: null,
+			...(slash ? { options: [], description_localizations: null } : {}),
+			...built,
+		};
 		return await context.withRest(async (rest) => ({
 			json: (await rest.patch(await route(context, itemIndex, rest, id), { body })) as JsonObject,
 		}));

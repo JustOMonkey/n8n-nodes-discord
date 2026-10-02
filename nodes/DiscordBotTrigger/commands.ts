@@ -14,7 +14,7 @@ import {
 import { parseCommand } from '../../shared/commands/payload';
 import { readCommandInput } from '../../shared/commands/read';
 import type { InteractionClaim } from '../../shared/interactions/router';
-import { matchRoute } from '../../shared/interactions/rules';
+import { matchRoute, RANKS } from '../../shared/interactions/rules';
 import { createClaim, overridePlan, type ClaimOptions } from './interactions';
 
 const KIND_OF_EVENT: Readonly<Record<string, CommandKind>> = {
@@ -121,14 +121,22 @@ export function createCommandClaim(options: CommandClaimOptions): InteractionCla
 	return {
 		...base,
 		match: (key, kind) => {
-			if (key !== command.name && !key.startsWith(`${command.name} `)) {
+			// Only slash commands have subcommand paths ("name group sub"); a context menu name may hold spaces.
+			const slash = kind === 'command' || kind === 'autocomplete';
+			if (key !== command.name && !(slash && key.startsWith(`${command.name} `))) {
 				return undefined;
 			}
 			const match = matchRoute(settings.routes, key);
-			if (match === undefined || kind !== 'autocomplete') {
+			if (kind !== 'autocomplete') {
 				return match;
 			}
-			return { ...match, output: autocompleteOutput ?? match.output, ack: 'default' };
+			// Autocomplete does not depend on the output rules: it is always answered.
+			return {
+				output: autocompleteOutput ?? match?.output ?? 0,
+				rank: match?.rank ?? RANKS.fallback,
+				params: match?.params ?? {},
+				ack: 'default',
+			};
 		},
 		ackFor: (match, interaction) => {
 			if (interaction.type !== InteractionType.ApplicationCommandAutocomplete) {

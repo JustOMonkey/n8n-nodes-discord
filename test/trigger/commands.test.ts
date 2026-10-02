@@ -143,6 +143,17 @@ describe('command registration at activation', () => {
 		]);
 	});
 
+	it('does not delete the command when a test run or another active trigger shares it', async () => {
+		const active = await activate({ ...PING, commandDeleteOnDeactivate: true });
+		const test = await activate({ ...PING, commandDeleteOnDeactivate: true }, 'manual');
+		await test.response.closeFunction?.();
+		expect(rest.calls.some((call) => call.method === 'DELETE')).toBe(false);
+		const twin = await activate({ ...PING, commandDeleteOnDeactivate: true });
+		await twin.response.closeFunction?.();
+		expect(rest.calls.some((call) => call.method === 'DELETE')).toBe(false);
+		await active.response.closeFunction?.();
+	});
+
 	it('fails the activation with Discord’s message and keeps no connection or claim', async () => {
 		rest.respond('POST', COMMANDS, new Error('Invalid Form Body'));
 		const first = fakeTrigger(PING);
@@ -226,6 +237,41 @@ describe('command interactions', () => {
 			type: 8,
 			data: { choices: [{ name: 'theme', value: 'theme' }] },
 		});
+		expect(emitted).toHaveLength(0);
+	});
+
+	it('still answers an autocomplete whose path no rule matches', async () => {
+		const { emitted } = await activate(CONFIG);
+		client.emitPacket(
+			interactionPacket(
+				autocompleteInteraction('config', [
+					{ type: 1, name: 'get', options: [{ type: 3, name: 'key', value: 'x', focused: true }] },
+				]),
+			),
+		);
+		await vi.waitFor(() =>
+			expect(rest.calls.find((call) => call.route === callback('i1'))?.body).toEqual({
+				type: 8,
+				data: { choices: [] },
+			}),
+		);
+		expect(emitted).toHaveLength(0);
+	});
+
+	it('does not start the workflow when the static autocomplete answer is refused', async () => {
+		rest.respond('POST', callback('i1'), new Error('Unknown interaction'));
+		const { emitted } = await activate(CONFIG);
+		client.emitPacket(
+			interactionPacket(
+				autocompleteInteraction('config', [
+					{ type: 1, name: 'set', options: [{ type: 3, name: 'key', value: 'th', focused: true }] },
+				]),
+			),
+		);
+		await vi.waitFor(() =>
+			expect(rest.calls.some((call) => call.route === callback('i1'))).toBe(true),
+		);
+		await new Promise((resolve) => setTimeout(resolve, 20));
 		expect(emitted).toHaveLength(0);
 	});
 

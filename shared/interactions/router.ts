@@ -147,13 +147,10 @@ export class InteractionRouter {
 			}
 			return;
 		}
-		const ack = await this.acknowledge(
-			record,
-			owner.claim.ackFor(owner.match, interaction),
-			interaction,
-		);
-		if (kind === 'autocomplete' && ack === 'autocompleted') {
-			// Static choices were answered: there is nothing for a workflow to do.
+		const plan = owner.claim.ackFor(owner.match, interaction);
+		const ack = await this.acknowledge(record, plan, interaction);
+		if (kind === 'autocomplete' && plan.type === 'autocomplete') {
+			// Static choices were answered (or refused by Discord): there is nothing for a workflow to do.
 			return;
 		}
 		owner.claim.deliver({

@@ -54,5 +54,5 @@ export function normalizeChoices(raw: unknown): Choice[] {
 			'Give strings, numbers or { "name": …, "value": … } pairs',
 		);
 	}
-	return parsed.slice(0, MAX_CHOICES).map(toChoice);
+	return parsed.slice(0, MAX_CHOICES).map((entry, index) => clip(toChoice(entry, index)));
 }

@@ -39,7 +39,7 @@ async function registerIn(
 	guildId?: string,
 ): Promise<RegisteredCommand> {
 	const route = commandsRoute(applicationId, guildId);
-	const existing = objects(await rest.get(route)).find(
+	const existing = objects(await rest.get(route, { query: new URLSearchParams({ with_localizations: 'true' }) })).find(
 		(command) => command.name === body.name && typeOf(command) === typeOf(body),
 	);
 	const scope = guildId === undefined ? {} : { guildId };
