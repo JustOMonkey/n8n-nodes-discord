@@ -36,15 +36,18 @@ Le test manuel de bout en bout avec un vrai bot (une vérification par ressource
 ## 3. Briques partagées (créées en 4a)
 
 ```
-shared/api/
-  operation.ts   fabrique d'opération REST (§4.1)
-  reason.ts      lecture du champ Reason, passage à l'option `reason` de @discordjs/rest
-  images.ts      binaire / URL → data URI
 nodes/DiscordBot/
-  locators.ts    + roleLocator, memberLocator, userLocator (puis emojiLocator, webhookLocator…)
-  listSearch.ts  + searchRoles, searchMembers, searchEmojis, searchWebhooks…
+  rest/
+    operation.ts    fabriques restOperation et listOperation, raison d'audit, sortie par défaut
+    fields.ts       fieldsSpec (Update Fields) et champs : id, liste d'ids, image, date, JSON
+    images.ts       binaire / URL / data URI → data URI
+    permissions.ts  noms de permissions → champ de bits
+  locators.ts       + roleLocator, memberLocator (puis emojiLocator, webhookLocator…)
+  listSearch.ts     + searchRoles, searchMembers, searchEmojis, searchWebhooks…
   resources/<ressource>/index.ts   une opération par fichier ou groupe cohérent, < 450 lignes
 ```
+
+Ces briques dépendent de `OperationContext`, donc elles vivent côté node et non dans `shared/`.
 
 Chaque nouveau locator suit celui existant : mode **From List** (`listSearch`), mode **ID**, mode **URL** quand Discord en a une. Les `listSearch` partagent le cache existant et ne le font pas grossir sans limite (le cache non nettoyé est un mineur différé de la phase 2a ; il est corrigé ici, en 4a, en le bornant).
 
@@ -82,10 +85,10 @@ Les `displayName` suivent les règles du linter n8n (Title Case pour les noms, p
 
 ### 4a — Serveur et personnes
 
-- **Guild** : Get, Get Many (serveurs du bot), Get Preview, Update (nom, icône, bannière, splash, discovery splash, salon AFK et délai, salon système et flags, salon de règles, salon des mises à jour publiques, salon des alertes de sécurité, niveau de vérification, filtre de contenu explicite, notifications par défaut, langue, barre de progression du boost, niveau MFA), Leave, Delete (propriétaire), Update Incident Actions (suspendre invitations et DM), Get Audit Log (filtres utilisateur, type d'action, before, after, limit), Get Many Integrations, Delete Integration, Get Vanity URL, Get Widget Settings, Update Widget, Get Widget, Get Widget Image, Get Voice Regions, Get Onboarding, Update Onboarding, Get Welcome Screen, Update Welcome Screen, Get Prune Count, Prune, Get Many Templates, Create Template, Sync Template, Update Template, Delete Template.
-- **Member** : Get, Get Many (pagination), Search (par nom), Update (pseudo, rôles, mute, deaf, déplacement vocal, timeout, flags), Update Bot Profile (pseudo, avatar, bannière, bio du bot sur le serveur), Add Role, Remove Role, Set Roles, Kick, Ban (suppression des messages en secondes), Bulk Ban (200 au plus), Unban, Get Ban, Get Many Bans, Timeout, Remove Timeout, Disconnect from Voice, Add to Server (jeton OAuth2 fourni), Create DM.
+- **Guild** : Get, Get Many (serveurs du bot), Get Preview, Update (nom, icône, bannière, splash, discovery splash, salon AFK et délai, salon système et flags, salon de règles, salon des mises à jour publiques, salon des alertes de sécurité, niveau de vérification, filtre de contenu explicite, notifications par défaut, langue, barre de progression du boost, niveau MFA), Leave, Delete (propriétaire), Update Incident Actions (suspendre invitations et DM), Get Audit Log (filtres utilisateur, type d'action, before, after, limit), Get Many Integrations, Delete Integration, Get Vanity URL, Get Widget Settings, Update Widget, Get Widget, Get Widget Image (renvoie l'URL de l'image), Set MFA Level, Get Voice Regions, Get Onboarding, Update Onboarding, Get Welcome Screen, Update Welcome Screen, Get Prune Count, Prune, Get Many Templates, Create Template, Sync Template, Update Template, Delete Template.
+- **Member** : Get, Get Many (pagination), Search (par nom), Update (pseudo, rôles, mute, deaf, déplacement vocal, timeout, flags), Update Bot Profile (pseudo, avatar, bannière, bio du bot sur le serveur), Add Role, Remove Role, Set Roles, Kick, Ban (suppression des messages en secondes), Bulk Ban (200 au plus), Unban, Get Ban, Get Many Bans, Timeout, Remove Timeout, Disconnect from Voice, Add to Server (jeton OAuth2 fourni).
 - **Role** : Create, Get, Get Many, Update (nom, couleurs unie, dégradé et holographique via `colors`, hoist, icône, emoji unicode, mentionnable, permissions), Delete, Reposition, Get Member Counts.
-- **User** : Get, Get Current (le bot), Update Bot Profile (nom, avatar, bannière), Create DM, Send DM, Get Avatar / Banner / Decoration URL (sans appel API quand c'est possible).
+- **User** : Get, Get Current (le bot), Create DM. L'envoi de DM est Message → Send, le profil du bot Bot → Update Bot Profile, les URLs CDN Utility → Build CDN URL.
 
 ### 4b — Salons
 

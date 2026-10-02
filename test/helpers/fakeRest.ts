@@ -8,6 +8,7 @@ export interface RecordedCall {
 	body?: unknown;
 	files?: RawFile[];
 	query?: Record<string, string>;
+	reason?: string;
 }
 
 type Reply = unknown | ((call: RecordedCall) => unknown);
@@ -54,6 +55,7 @@ export class FakeRest {
 		if (options?.body !== undefined) call.body = options.body;
 		if (options?.files !== undefined) call.files = options.files;
 		if (options?.query !== undefined) call.query = Object.fromEntries(options.query.entries());
+		if (options?.reason !== undefined) call.reason = options.reason;
 		this.calls.push(call);
 		const responder = [...this.responders]
 			.reverse()
