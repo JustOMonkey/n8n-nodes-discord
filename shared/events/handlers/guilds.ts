@@ -14,7 +14,7 @@ export const guildHandlers: HandlerMap = {
 			guilds.outage.delete(guild.id);
 			guilds.startup.add(guild.id);
 		}
-		return [];
+		return passThrough('botReady')(packet);
 	},
 	[GatewayDispatchEvents.GuildCreate]: (packet, { store, guilds }) => {
 		const guild = toJson(packet.d);

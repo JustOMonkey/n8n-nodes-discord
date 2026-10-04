@@ -3,6 +3,9 @@ import { scopedKey } from '../store';
 import { passThrough, storeCreated, storeRemoved, storeUpdated, type HandlerMap } from './helpers';
 
 export const miscHandlers: HandlerMap = {
+	[GatewayDispatchEvents.Resumed]: passThrough('botResumed'),
+	[GatewayDispatchEvents.RateLimited]: passThrough('rateLimited'),
+	[GatewayDispatchEvents.ChannelInfo]: passThrough('channelInfo'),
 	[GatewayDispatchEvents.InviteCreate]: passThrough('inviteCreate'),
 	[GatewayDispatchEvents.InviteDelete]: passThrough('inviteDelete'),
 	[GatewayDispatchEvents.GuildScheduledEventCreate]: (packet, { store }) =>

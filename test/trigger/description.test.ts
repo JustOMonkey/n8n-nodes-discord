@@ -3,35 +3,83 @@ import { runInNewContext } from 'node:vm';
 import { describe, expect, it } from 'vitest';
 import { DiscordBotTrigger } from '../../nodes/DiscordBotTrigger/DiscordBotTrigger.node';
 import { interactionOutputs, triggerProperties } from '../../nodes/DiscordBotTrigger/description';
-import { EVENT_CATALOG, type FilterKey } from '../../shared/events/catalog';
+import { CATEGORIES } from '../../shared/events/categories';
+import { EVENT_CATALOG, eventsInCategory, type FilterKey } from '../../shared/events/catalog';
 import { FILTER_FIELDS } from '../../shared/events/filters';
 
 const property = (name: string) => triggerProperties.find((candidate) => candidate.name === name);
+const eventProperties = () => triggerProperties.filter((candidate) => candidate.name === 'event');
+const eventOptionsOf = (properties: INodeProperties | undefined) =>
+	(properties?.options ?? []) as INodePropertyOptions[];
 const filterOptions = () => (property('filters')?.options ?? []) as INodeProperties[];
 
 describe('Discord Bot Trigger description', () => {
-	it('labels every event for the triggers list of the nodes panel', () => {
-		const options = (property('event')?.options ?? []) as INodePropertyOptions[];
-		const created = options.find((option) => option.value === 'messageCreate');
-		expect(created?.action).toBe('On message created');
-		for (const option of options) {
-			expect(option.action, String(option.value)).toMatch(/^On [a-z0-9]/);
+	it('offers the categories of the Discord documentation, sorted by name', () => {
+		const options = eventOptionsOf(property('category'));
+		expect(options.map((option) => option.value).sort()).toEqual(
+			CATEGORIES.map((category) => category.value).sort(),
+		);
+		const names = options.map((option) => option.name);
+		expect(names).toEqual([...names].sort((a, b) => a.localeCompare(b)));
+		expect(property('category')?.default).toBe('message');
+	});
+
+	it('has one event parameter per category, shown only for that category', () => {
+		const properties = eventProperties();
+		expect(properties).toHaveLength(CATEGORIES.length);
+		for (const category of CATEGORIES) {
+			const match = properties.filter(
+				(candidate) => candidate.displayOptions?.show?.category?.[0] === category.value,
+			);
+			expect(match, category.value).toHaveLength(1);
+			expect(eventOptionsOf(match[0]).map((option) => option.value).sort()).toEqual(
+				eventsInCategory(category.value)
+					.map((definition) => definition.name)
+					.sort(),
+			);
 		}
 	});
 
-	it('offers every catalog event once, sorted by label', () => {
-		const options = (property('event')?.options ?? []) as INodePropertyOptions[];
-		expect(options.map((option) => option.value).sort()).toEqual(
-			EVENT_CATALOG.map((definition) => definition.name).sort(),
+	it('labels every event for the triggers list of the nodes panel', () => {
+		const message = eventProperties().find(
+			(candidate) => candidate.displayOptions?.show?.category?.[0] === 'message',
 		);
-		const labels = options.map((option) => option.name);
-		expect(labels).toEqual([...labels].sort((a, b) => a.localeCompare(b)));
+		const created = eventOptionsOf(message).find((option) => option.value === 'messageCreate');
+		expect(created?.action).toBe('On message created');
+		for (const candidate of eventProperties()) {
+			for (const option of eventOptionsOf(candidate)) {
+				expect(option.action, String(option.value)).toMatch(/^On [a-z0-9]/);
+				expect(option.action, String(option.value)).not.toContain('(derived)');
+			}
+		}
 	});
 
-	it('defaults to an existing event', () => {
-		expect(EVENT_CATALOG.some((definition) => definition.name === property('event')?.default)).toBe(
-			true,
+	it('offers every catalog event exactly once, sorted by label inside its category', () => {
+		const values = eventProperties().flatMap((candidate) =>
+			eventOptionsOf(candidate).map((option) => option.value),
 		);
+		expect(values.sort()).toEqual(EVENT_CATALOG.map((definition) => definition.name).sort());
+		for (const candidate of eventProperties()) {
+			const labels = eventOptionsOf(candidate).map((option) => option.name);
+			expect(labels).toEqual([...labels].sort((a, b) => a.localeCompare(b)));
+		}
+	});
+
+	it('defaults each category to one of its own events', () => {
+		for (const candidate of eventProperties()) {
+			expect(eventOptionsOf(candidate).map((option) => option.value)).toContain(candidate.default);
+		}
+	});
+
+	it('shows the derived label on computed events only', () => {
+		for (const candidate of eventProperties()) {
+			for (const option of eventOptionsOf(candidate)) {
+				const definition = EVENT_CATALOG.find((entry) => entry.name === option.value);
+				expect(option.name.endsWith(' (derived)'), String(option.value)).toBe(
+					definition?.kind === 'derived',
+				);
+			}
+		}
 	});
 
 	it('exposes exactly the filter fields the parser reads', () => {

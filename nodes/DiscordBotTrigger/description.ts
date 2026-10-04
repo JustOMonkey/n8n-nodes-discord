@@ -1,9 +1,11 @@
 import { AuditLogEvent, ChannelType, GatewayDispatchEvents, GatewayIntentBits } from 'discord.js';
 import type { IDisplayOptions, INodeProperties, INodePropertyOptions } from 'n8n-workflow';
+import { CATEGORIES, type EventCategory } from '../../shared/events/categories';
 import {
-	EVENT_CATALOG,
+	eventsInCategory,
 	eventsRequiring,
 	eventsWithFilter,
+	type EventDefinition,
 	type FilterKey,
 } from '../../shared/events/catalog';
 import { messageProperties } from '../../shared/builders/message/description';
@@ -44,33 +46,50 @@ function numericEnumOptions(enumObject: object): INodePropertyOptions[] {
 	return options.sort((a, b) => a.name.localeCompare(b.name));
 }
 
-/** "Message: Created" → "On message created", shown in the triggers list of the nodes panel. */
-function actionLabel(displayName: string): string {
-	return `On ${displayName.replace(':', '').toLowerCase()}`;
+/** Message › Created → "On message created", shown in the triggers list of the nodes panel. */
+function actionLabel(categoryName: string, definition: EventDefinition): string {
+	const label = definition.displayName.replace(' (derived)', '');
+	return `On ${categoryName.toLowerCase()} ${label.toLowerCase()}`;
 }
 
-const EVENT_OPTIONS: INodePropertyOptions[] = [...EVENT_CATALOG]
-	.sort((a, b) => a.displayName.localeCompare(b.displayName))
-	.map((definition) => ({
-		name: definition.displayName,
-		value: definition.name,
-		action: actionLabel(definition.displayName),
-		description: definition.description,
-	}));
+const CATEGORY_OPTIONS: INodePropertyOptions[] = CATEGORIES.map((category) => ({
+	name: category.name,
+	value: category.value,
+	description: category.description,
+}))
+	.sort((a, b) => a.name.localeCompare(b.name));
+
+function eventOptions(category: EventCategory, categoryName: string): INodePropertyOptions[] {
+	return eventsInCategory(category)
+		.map((definition) => ({
+			name: definition.displayName,
+			value: definition.name,
+			action: actionLabel(categoryName, definition),
+			description: definition.description,
+		}))
+		.sort((a, b) => a.name.localeCompare(b.name));
+}
+
+/** One `event` parameter per category, like the operations of each resource in the action node. */
+const EVENT_PROPERTIES: INodeProperties[] = CATEGORIES.map((category) => {
+	const options = eventOptions(category.value, category.name);
+	// The default is the first event of the category, which the linter cannot read from a call.
+	// eslint-disable-next-line n8n-nodes-base/node-param-default-missing
+	return {
+		displayName: 'Event',
+		name: 'event',
+		type: 'options',
+		noDataExpression: true,
+		required: true,
+		default: category.value === 'message' ? 'messageCreate' : String(options[0].value),
+		options,
+		displayOptions: { show: { category: [category.value] } },
+	};
+});
 
 const GATEWAY_TYPE_OPTIONS: INodePropertyOptions[] = Object.values(GatewayDispatchEvents)
 	.sort()
 	.map((type) => ({ name: type, value: type }));
-
-const CONNECTION_STATUS_OPTIONS: INodePropertyOptions[] = [
-	{ name: 'Disconnected', value: 'disconnected' },
-	{ name: 'Error', value: 'error' },
-	{ name: 'Invalidated', value: 'invalidated' },
-	{ name: 'Ready', value: 'ready' },
-	{ name: 'Reconnecting', value: 'reconnecting' },
-	{ name: 'Resumed', value: 'resumed' },
-	{ name: 'Warning', value: 'warning' },
-];
 
 const INTENT_NOTICE_SUFFIX =
 	'(tick it in the credential and in the Discord Developer Portal → Bot → Privileged Gateway Intents)';
@@ -358,14 +377,15 @@ export function interactionOutputs(
 
 export const triggerProperties: INodeProperties[] = [
 	{
-		displayName: 'Event',
-		name: 'event',
+		displayName: 'Category',
+		name: 'category',
 		type: 'options',
 		noDataExpression: true,
-		required: true,
-		default: 'messageCreate',
-		options: EVENT_OPTIONS,
+		options: CATEGORY_OPTIONS,
+		default: 'message',
+		description: 'Kind of Discord event; the events of Discord gateway are grouped as in its documentation',
 	},
+	...EVENT_PROPERTIES,
 	{
 		displayName: `This event needs the Server Members intent ${INTENT_NOTICE_SUFFIX}`,
 		name: 'membersIntentNotice',
@@ -428,14 +448,6 @@ export const triggerProperties: INodeProperties[] = [
 				options: numericEnumOptions(ChannelType),
 				default: [],
 				displayOptions: showFor('channelType'),
-			},
-			{
-				displayName: 'Connection Statuses',
-				name: 'connectionStatuses',
-				type: 'multiOptions',
-				options: CONNECTION_STATUS_OPTIONS,
-				default: [],
-				displayOptions: showFor('connectionStatus'),
 			},
 			{
 				displayName: 'Content',

@@ -183,10 +183,6 @@ describe('buildContext', () => {
 				store,
 			).auditActionType,
 		).toBe(22);
-		expect(
-			buildContext(event('connectionStatus', { status: 'reconnecting' }, ''), store)
-				.connectionStatus,
-		).toBe('reconnecting');
 	});
 });
 

@@ -22,7 +22,6 @@ export interface FilterContext {
 	mentionsBot: boolean;
 	emoji?: { id?: string; name?: string };
 	auditActionType?: number;
-	connectionStatus?: string;
 }
 
 const GUILD_ENTITY_EVENTS = new Set([
@@ -150,6 +149,5 @@ export function buildContext(event: NormalizedEvent, store: EntityStore): Filter
 		mentionsBot: store.selfUserId !== null && mentionsUser(data, store.selfUserId),
 		emoji: emoji ? { id: getString(emoji, 'id'), name: getString(emoji, 'name') } : undefined,
 		auditActionType: typeof data.action_type === 'number' ? data.action_type : undefined,
-		connectionStatus: event.name === 'connectionStatus' ? getString(data, 'status') : undefined,
 	};
 }

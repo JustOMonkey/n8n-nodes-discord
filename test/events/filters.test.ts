@@ -18,7 +18,6 @@ const ALL: FilterKey[] = [
 	'emoji',
 	'auditAction',
 	'channelType',
-	'connectionStatus',
 	'gatewayType',
 ];
 
@@ -140,22 +139,20 @@ describe('parseFilters and matchesFilters', () => {
 		expect(matchesFilters(context(), filters)).toBe(false);
 	});
 
-	it('filters audit actions, channel types, statuses and gateway types', () => {
+	it('filters audit actions, channel types and gateway types', () => {
 		const filters = parseFilters(
 			{
 				auditActionTypes: [22, '24'],
 				channelTypes: [0],
-				connectionStatuses: ['ready'],
 				gatewayTypes: ['MESSAGE_CREATE'],
 			},
 			ALL,
 			true,
 		);
-		const valid = context({ auditActionType: 24, channelType: 0, connectionStatus: 'ready' });
+		const valid = context({ auditActionType: 24, channelType: 0 });
 		expect(matchesFilters(valid, filters)).toBe(true);
 		expect(matchesFilters({ ...valid, auditActionType: 1 }, filters)).toBe(false);
 		expect(matchesFilters({ ...valid, channelType: 2 }, filters)).toBe(false);
-		expect(matchesFilters({ ...valid, connectionStatus: 'error' }, filters)).toBe(false);
 		expect(matchesFilters({ ...valid, gatewayType: 'TYPING_START' }, filters)).toBe(false);
 	});
 });

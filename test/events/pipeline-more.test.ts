@@ -216,6 +216,9 @@ describe('EventPipeline: remaining packets', () => {
 			['GUILD_SCHEDULED_EVENT_USER_REMOVE', 'guildScheduledEventUserRemove'],
 			['AUTO_MODERATION_ACTION_EXECUTION', 'autoModerationActionExecution'],
 			['APPLICATION_COMMAND_PERMISSIONS_UPDATE', 'applicationCommandPermissionsUpdate'],
+			['RESUMED', 'botResumed'],
+			['RATE_LIMITED', 'rateLimited'],
+			['CHANNEL_INFO', 'channelInfo'],
 		];
 		for (const [type, name] of cases) {
 			expect(withoutRaw(pipeline.ingest(packet(type, { guild_id: 'g1', id: 'x' })))[0]?.name).toBe(

@@ -36,6 +36,13 @@ import {
 } from './errors';
 import type { ConnectionOptions } from './options';
 
+const STATUS_EVENTS: Readonly<Partial<Record<StatusChange['status'], string>>> = {
+	reconnecting: 'botReconnecting',
+	disconnected: 'botDisconnected',
+	invalidated: 'botInvalidSession',
+	error: 'botError',
+};
+
 export type ConnectionState =
 	| 'idle'
 	| 'connecting'
@@ -186,6 +193,7 @@ export class DiscordConnection {
 			throw outcome.error;
 		}
 		entry.active = true;
+		this.announceReady(entry);
 		return () => {
 			if (!entry.active) {
 				return;
@@ -355,6 +363,7 @@ export class DiscordConnection {
 			return;
 		}
 		if (change.status === 'invalidated') {
+			this.dispatchStatus(change);
 			this.handleFatal(
 				new DiscordConnectionError(
 					'Discord invalidated the gateway session',
@@ -491,12 +500,50 @@ export class DiscordConnection {
 		}
 	}
 
+	/**
+	 * Only the statuses without a gateway packet become events: Ready and Resumed are the READY
+	 * and RESUMED packets, and warnings stay in the logs.
+	 */
 	private dispatchStatus(change: StatusChange): void {
+		const name = STATUS_EVENTS[change.status];
+		if (name === undefined) {
+			return;
+		}
 		const data: JsonObject = { status: change.status };
 		if (change.code !== undefined) data.code = change.code;
 		if (change.message !== undefined) data.message = change.message;
 		if (change.shardId !== undefined) data.shard_id = change.shardId;
-		this.dispatch({ name: 'connectionStatus', gatewayType: '', data, source: data });
+		this.dispatch({ name, gatewayType: '', data, source: data });
+	}
+
+	/**
+	 * A trigger on Bot → Ready fires once when it becomes active: the READY packet of the first
+	 * login arrives before it is, and a connection already up sends no READY at all.
+	 */
+	private announceReady(entry: { subscriber: Subscriber; active: boolean }): void {
+		if (!entry.subscriber.events.has('botReady')) {
+			return;
+		}
+		// After subscribe() returned, so the trigger is fully started when it emits.
+		const timer = setTimeout(() => {
+			if (!entry.active) {
+				return;
+			}
+			const data: JsonObject = { status: 'ready' };
+			this.deliver(entry.subscriber, { name: 'botReady', gatewayType: '', data, source: data });
+		}, 0);
+		timer.unref();
+	}
+
+	private deliver(subscriber: Subscriber, event: NormalizedEvent): void {
+		try {
+			subscriber.onEvent(event, buildContext(event, this.store));
+		} catch (error) {
+			this.logger.error('A Discord trigger failed to handle an event', {
+				event: event.name,
+				error: describeError(error),
+			});
+		}
 	}
 
 	private dispatch(event: NormalizedEvent): void {

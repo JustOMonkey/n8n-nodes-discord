@@ -24,18 +24,45 @@ previous version of edited or deleted messages.
 
 ## Discord Bot Trigger
 
-Choose one of 101 events, grouped by category: messages, members, server, roles, channels, threads,
-voice, stage, expressions, invites, scheduled events, AutoMod, monetization, bot connection status,
-interactions, commands, plus **Raw: Any Gateway Event** for any packet.
+Pick a **Category**, then an **Event** of that category, like the resource and operation of the
+Discord Bot node. The categories follow the
+[gateway events of the Discord documentation](https://docs.discord.com/developers/events/gateway-events#receive-events):
 
-Derived events save filtering work: **Member: Role Added / Role Removed / Timed Out / Started
-Boosting / Stopped Boosting / Nickname Changed**, **Voice: Member Joined / Left / Moved Channel**,
-**Voice: Stream Started / Ended**, **Message: Bot Mentioned**, **Message: Direct Message Received**.
+| Category | Events |
+|---|---|
+| Bot | Ready, Resumed, Reconnecting, Disconnected, Invalid Session, Error, Rate Limited, Any Gateway Event |
+| Application Command | Permissions Updated |
+| Auto Moderation | Rule Created / Updated / Deleted, Action Executed |
+| Channel | Created, Updated, Deleted, Pins Updated, Info |
+| Entitlement | Created, Updated, Deleted |
+| Server | Bot Added / Removed, Updated, Available Again, Unavailable, Audit Log Entry Created, Member Banned / Unbanned, Integrations Updated, Members Chunk Received, Member Joined / Updated / Left, Member Role Added / Removed, Member Timed Out, Member Started / Stopped Boosting, Member Nickname Changed, Role Created / Updated / Deleted, Emoji and Sticker Created / Updated / Deleted |
+| Scheduled Event | Created, Updated, Deleted, User Subscribed / Unsubscribed |
+| Soundboard | Sound Created / Updated / Deleted, Sounds Updated, Sounds Received |
+| Integration | Created, Updated, Deleted |
+| Interaction | Button Clicked, Select Menu Used, Modal Submitted, Slash Command, User Context Command, Message Context Command |
+| Invite | Created, Deleted |
+| Message | Created, Updated, Deleted, Bulk Deleted, Reaction Added / Removed, All Reactions Removed, Emoji Reactions Removed, Poll Vote Added / Removed, Bot Mentioned, Direct Message Received |
+| Presence | Presence Updated |
+| Stage Instance | Started, Updated, Ended |
+| Subscription | Created, Updated, Deleted |
+| Thread | Created, Updated, Deleted, List Synced, Bot Membership Updated, Members Updated |
+| Typing | Typing Started |
+| User | Profile Updated |
+| Voice | State Updated, Server Updated, Effect Sent, Channel Status Updated, Channel Start Time Updated, Member Joined / Left / Moved Channel, Stream Started / Ended |
+| Webhooks | Updated |
+
+That is 108 events. 76 are one Discord gateway packet each, under the name Discord gives it. The 25
+labelled **(derived)** are computed by this package to save you filtering: Message → Bot Mentioned,
+Direct Message Received; Server → Available Again, Unavailable, the Member role, timeout, boost and
+nickname events, Emoji and Sticker events; Voice → Member Joined / Left / Moved Channel, Stream
+Started / Ended; Bot → Reconnecting, Disconnected, Invalid Session, Error. The 6 Interaction events
+are kinds of the `INTERACTION_CREATE` packet. **Bot → Any Gateway Event** passes every packet,
+including types added by Discord later.
 
 Filters adapt to the selected event: servers, channels (threads and categories included), users,
 roles, bots, webhooks, system messages, DM or server only, content (contains, equals, starts with,
 regular expression), mention of the bot, attachments, emojis, audit log action types, channel types,
-connection statuses, gateway event types. Events caused by the bot itself are ignored by default.
+gateway event types. Events caused by the bot itself are ignored by default.
 
 ### Buttons, select menus and modals
 
@@ -170,8 +197,10 @@ Channels, servers and messages can be picked from a list, typed as IDs, or paste
 - One gateway session per bot token, shared by every trigger, whatever the credential used.
 - The bot comes online when the first trigger activates and goes offline 30 seconds after the last
   one stops (saving a workflow does not reconnect it).
-- Activate a workflow with **Bot: Connection Status Changed** to keep the bot online and be notified
-  of reconnections and errors.
+- Any active trigger keeps the bot online. **Bot → Ready** says so explicitly: it fires once when the
+  workflow starts, then at every new connection (**Bot → Resumed** after a short interruption), so
+  "Bot → Ready, then Bot → Set Presence" is the basic always-online workflow. **Reconnecting**,
+  **Disconnected**, **Invalid Session** and **Error** report the connection problems.
 - Editing the credential (intents, status, cache) reconnects the bot with the new settings; the other
   active workflows using that credential are reactivated automatically by n8n.
 - With the Server Members intent, the bot loads every member of each server after connecting, so

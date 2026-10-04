@@ -71,14 +71,14 @@ describe('DiscordConnection: member hydration', () => {
 describe('DiscordConnection: activation', () => {
 	it('does not deliver events to a trigger before its activation finished', async () => {
 		const { client, connection } = setup();
-		const status = recorder(['connectionStatus']);
+		const status = recorder(['botReconnecting', 'botReady']);
 		const pending = connection.subscribe(status.subscriber);
-		client.emitStatus({ status: 'ready', shardId: 0 });
+		client.emitStatus({ status: 'reconnecting', shardId: 0 });
 		client.emitReady();
 		await pending;
 		expect(status.received).toEqual([]);
 		client.emitStatus({ status: 'reconnecting', shardId: 0 });
-		expect(status.received.map((event) => event.data.status)).toEqual(['reconnecting']);
+		expect(status.received.map((event) => event.name)).toEqual(['botReconnecting']);
 	});
 
 	it('retires a connection by notifying its active triggers', async () => {

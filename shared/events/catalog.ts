@@ -1,4 +1,12 @@
 import { GatewayDispatchEvents as G, GatewayIntentBits as I } from 'discord.js';
+import {
+	CATEGORY_OF,
+	DERIVED_EVENTS,
+	KEPT_PREFIXES,
+	LABEL_OVERRIDES,
+	type EventCategory,
+	type EventKind,
+} from './categories';
 
 export type FilterKey =
 	| 'guild'
@@ -15,22 +23,33 @@ export type FilterKey =
 	| 'emoji'
 	| 'auditAction'
 	| 'channelType'
-	| 'connectionStatus'
 	| 'gatewayType';
 
 export interface EventDefinition {
 	/** Stable identifier stored in workflows (the discord.js event name when one exists). */
 	readonly name: string;
-	/** "Category: Label"; sorting by it groups the events by category in the UI. */
+	/** Label inside its category, e.g. "Created"; computed events end with "(derived)". */
 	readonly displayName: string;
+	readonly category: EventCategory;
+	/** `derived` events are computed by this package instead of being one Discord packet. */
+	readonly kind: EventKind;
 	readonly description: string;
 	/** Gateway packets that can produce the event (empty for connection and raw events). */
 	readonly packets: readonly G[];
 	/** Discord sends the packets when any of these intents is enabled; empty means none needed. */
 	readonly intents: readonly I[];
 	readonly filters: readonly FilterKey[];
-	/** Computed from another event instead of being sent by Discord as-is. */
-	readonly derived: boolean;
+}
+
+/** An entry as written below; its category, kind and final label are computed from its name. */
+interface EventSource {
+	readonly name: string;
+	/** "Old category: Label", turned into the final label by `labelOf`. */
+	readonly displayName: string;
+	readonly description: string;
+	readonly packets: readonly G[];
+	readonly intents: readonly I[];
+	readonly filters: readonly FilterKey[];
 }
 
 const MESSAGE_INTENTS = [I.GuildMessages, I.DirectMessages];
@@ -76,23 +95,14 @@ function event(
 	packets: readonly G[],
 	intents: readonly I[],
 	filters: readonly FilterKey[],
-	derived = false,
-): EventDefinition {
-	return { name, displayName, description, packets, intents, filters, derived };
+): EventSource {
+	return { name, displayName, description, packets, intents, filters };
 }
 
-function derivedEvent(
-	name: string,
-	displayName: string,
-	description: string,
-	packets: readonly G[],
-	intents: readonly I[],
-	filters: readonly FilterKey[],
-): EventDefinition {
-	return event(name, displayName, description, packets, intents, filters, true);
-}
+/** An event computed by this package; it must also be listed in DERIVED_EVENTS. */
+const derivedEvent = event;
 
-export const EVENT_CATALOG: readonly EventDefinition[] = [
+const SOURCES: readonly EventSource[] = [
 	// Message
 	event(
 		'messageCreate',
@@ -305,12 +315,60 @@ export const EVENT_CATALOG: readonly EventDefinition[] = [
 		[],
 	),
 	event(
-		'connectionStatus',
-		'Bot: Connection Status Changed',
-		'The gateway connection became ready, reconnected, resumed, disconnected or reported an error',
+		'botReady',
+		'Bot: Ready',
+		'The bot is connected and ready (also fires once when a workflow starts on a connection that is already up); an active trigger of any event keeps the bot online, this one says so',
+		[G.Ready],
 		[],
 		[],
-		['connectionStatus'],
+	),
+	event(
+		'botResumed',
+		'Bot: Resumed',
+		'The gateway session resumed after a short interruption, without missing events',
+		[G.Resumed],
+		[],
+		[],
+	),
+	derivedEvent(
+		'botReconnecting',
+		'Bot: Reconnecting',
+		'Discord asked the bot to reconnect, or the connection was lost; the library reconnects by itself',
+		[],
+		[],
+		[],
+	),
+	derivedEvent(
+		'botDisconnected',
+		'Bot: Disconnected',
+		'The gateway connection was closed; the library reconnects by itself unless the close was fatal',
+		[],
+		[],
+		[],
+	),
+	derivedEvent(
+		'botInvalidSession',
+		'Bot: Invalid Session',
+		'Discord invalidated the gateway session; n8n reactivates the workflow',
+		[],
+		[],
+		[],
+	),
+	derivedEvent(
+		'botError',
+		'Bot: Error',
+		'The gateway connection reported an error',
+		[],
+		[],
+		[],
+	),
+	event(
+		'rateLimited',
+		'Bot: Rate Limited',
+		'Discord rate limited a gateway request of the bot, such as a member chunk request',
+		[G.RateLimited],
+		[],
+		[],
 	),
 	// Server
 	event(
@@ -466,6 +524,14 @@ export const EVENT_CATALOG: readonly EventDefinition[] = [
 		[G.ChannelDelete],
 		[I.Guilds],
 		CHANNEL_FILTERS,
+	),
+	event(
+		'channelInfo',
+		'Channel: Info',
+		'Discord answered a request for channel information of the bot, such as voice channel status',
+		[G.ChannelInfo],
+		[],
+		['guild'],
 	),
 	event(
 		'webhooksUpdate',
@@ -918,6 +984,44 @@ export const EVENT_CATALOG: readonly EventDefinition[] = [
 		['gatewayType', 'guild', 'channel'],
 	),
 ];
+
+/** "Member: Joined" → "Joined" (the category is chosen first), "Member Joined" inside Server. */
+function labelOf(source: EventSource, category: EventCategory): string {
+	const separator = source.displayName.indexOf(': ');
+	const prefix = source.displayName.slice(0, separator);
+	const base = source.displayName.slice(separator + 2);
+	const label =
+		LABEL_OVERRIDES[source.name] ??
+		(category === 'guild' && KEPT_PREFIXES.has(prefix) ? `${prefix} ${base}` : base);
+	return DERIVED_EVENTS.has(source.name) ? `${label} (derived)` : label;
+}
+
+function kindOf(name: string, category: EventCategory): EventKind {
+	if (name === 'raw') return 'raw';
+	if (category === 'interaction') return 'interaction';
+	return DERIVED_EVENTS.has(name) ? 'derived' : 'gateway';
+}
+
+export const EVENT_CATALOG: readonly EventDefinition[] = SOURCES.map((source) => {
+	const category = CATEGORY_OF[source.name];
+	if (category === undefined) {
+		throw new Error(`The event ${source.name} has no category`);
+	}
+	return {
+		name: source.name,
+		displayName: labelOf(source, category),
+		category,
+		kind: kindOf(source.name, category),
+		description: source.description,
+		packets: source.packets,
+		intents: source.intents,
+		filters: source.filters,
+	};
+});
+
+export function eventsInCategory(category: EventCategory): EventDefinition[] {
+	return EVENT_CATALOG.filter((definition) => definition.category === category);
+}
 
 const BY_NAME = new Map(EVENT_CATALOG.map((definition) => [definition.name, definition]));
 

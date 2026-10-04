@@ -131,7 +131,7 @@ Les libellés UI sont en anglais (convention n8n, contrôlée par le linter).
   - `guildCreate` (bot ajouté) vs `guildAvailable` (outage terminé) vs chargement initial (ignoré) : selon la présence dans le cache et l'état `ready` ;
   - `guildDelete` vs `guildUnavailable` : champ `unavailable` du paquet.
 - Événements dérivés calculés depuis `changes` / l'état : `memberRoleAdded`, `memberRoleRemoved`, `memberTimeout`, `memberBoostStart`, `memberBoostEnd`, `memberNicknameChanged`, `voiceJoin`, `voiceLeave`, `voiceMove`, `streamStart`, `streamEnd`, `messageMentionsBot`, `dmReceived`.
-- Événements de cycle de vie exposés comme « Bot connection status » : `clientReady`, `shardReady`, `shardResume`, `shardReconnecting`, `shardDisconnect`, `shardError`, `invalidated`, `error`, `warn`.
+- Événements de cycle de vie : voir la spec `2026-10-04-trigger-categories-design.md` (catégorie Bot : `botReady`, `botResumed`, `botReconnecting`, `botDisconnected`, `botInvalidSession`, `botError`).
 - « Raw Gateway Event » : n'importe quel type `GatewayDispatchEvents` (couvre les 6 événements non gérés par discord.js et les futurs).
 
 ### 4.5 Routage des interactions
@@ -148,13 +148,13 @@ Les libellés UI sont en anglais (convention n8n, contrôlée par le linter).
 - Codes de fermeture fatals (4004 token invalide, 4013 intents invalides, 4014 intents non autorisés) :
   - pendant l'activation → `NodeOperationError` avec message explicite (+ lien Developer Portal pour 4014) ;
   - pendant l'exécution → `emitError()` sur tous les abonnés ; n8n relance l'activation avec son backoff.
-- Reconnexion / resume : gérés nativement par `@discordjs/ws` ; loggés via `LoggerProxy` et émis en « Bot connection status ».
+- Reconnexion / resume : gérés nativement par `@discordjs/ws` ; loggés via `LoggerProxy` et émis en événements de la catégorie Bot.
 - Chaque appel d'abonné (filtre + handler) est isolé dans un `try/catch`.
 - `session_start_limit` (`GET /gateway/bot`) lu au login ; warning si peu d'IDENTIFY restants.
 
 ## 5. Discord Bot Trigger
 
-- **Event** : liste groupée par catégorie (Message, Member, Guild, Role, Channel & Thread, Voice & Stage, Expressions, Invite, Scheduled Event, AutoMod, Application & Monetization, Derived, Connection, Raw) — ≈ 95 entrées, cf. inventaire §2. La description de chaque événement indique l'intent requis ; une notice s'affiche pour les intents privilégiés.
+- **Category** puis **Event** : catégories de la doc Discord, 108 entrées ; voir la spec `2026-10-04-trigger-categories-design.md` (remplace la liste unique de 95 entrées, cf. inventaire §2). La description de chaque événement indique l'intent requis ; une notice s'affiche pour les intents privilégiés.
 - **Filters** (collection, options affichées selon l'événement) : serveurs, salons, catégorie, thread / forum, type de salon, DM uniquement / serveur uniquement, utilisateurs et rôles inclus / exclus, ignorer bots / webhooks / messages système, contenu (contient / commence par / regex / préfixe), mention du bot, pièces jointes présentes, emoji de réaction, type d'action d'audit log.
 - **Options** : télécharger les pièces jointes en binaire, inclure le paquet brut, ignorer les événements du bot lui-même (défaut : oui).
 - **Sortie** : `{ event, data, old?, changes?, partial?, guild_id?, channel_id?, raw? }`.

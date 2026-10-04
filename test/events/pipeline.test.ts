@@ -37,7 +37,7 @@ describe('EventPipeline: lifecycle', () => {
 
 	it('remembers the bot identity from READY', () => {
 		const { pipeline, store } = setup();
-		expect(names(pipeline.ingest(readyPacket(['g1'])))).toEqual(['raw']);
+		expect(names(pipeline.ingest(readyPacket(['g1'])))).toEqual(['botReady', 'raw']);
 		expect(store.selfUserId).toBe('bot');
 		expect(store.selfUser).toMatchObject({ username: 'Bot' });
 	});

@@ -29,7 +29,6 @@ export interface TriggerFilters {
 	emojis: string[];
 	auditActionTypes: number[];
 	channelTypes: number[];
-	connectionStatuses: string[];
 	gatewayTypes: string[];
 }
 
@@ -49,7 +48,6 @@ export const FILTER_FIELDS: Readonly<Record<FilterKey, readonly string[]>> = {
 	emoji: ['emojis'],
 	auditAction: ['auditActionTypes'],
 	channelType: ['channelTypes'],
-	connectionStatus: ['connectionStatuses'],
 	gatewayType: ['gatewayTypes'],
 };
 
@@ -116,7 +114,6 @@ export function parseFilters(
 		emojis: has('emoji') ? parseIdList(raw.emojis) : [],
 		auditActionTypes: has('auditAction') ? parseNumbers(raw.auditActionTypes) : [],
 		channelTypes: has('channelType') ? parseNumbers(raw.channelTypes) : [],
-		connectionStatuses: has('connectionStatus') ? parseIdList(raw.connectionStatuses) : [],
 		gatewayTypes: has('gatewayType') ? parseIdList(raw.gatewayTypes) : [],
 	};
 }
@@ -179,7 +176,6 @@ export function matchesFilters(context: FilterContext, filters: TriggerFilters):
 	}
 	if (!oneOf(filters.auditActionTypes, context.auditActionType)) return false;
 	if (!oneOf(filters.channelTypes, context.channelType)) return false;
-	if (!oneOf(filters.connectionStatuses, context.connectionStatus)) return false;
 	if (!oneOf(filters.gatewayTypes, context.gatewayType)) return false;
 	return true;
 }

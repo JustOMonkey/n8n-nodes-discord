@@ -149,9 +149,9 @@ describe('DiscordConnection: dispatch', () => {
 		expect(logger.error).toHaveBeenCalled();
 	});
 
-	it('emits connection status events and tracks reconnections', async () => {
+	it('emits connection events and tracks reconnections', async () => {
 		const { client, connection } = setup();
-		const status = recorder(['connectionStatus']);
+		const status = recorder(['botReconnecting', 'botDisconnected', 'botError', 'botResumed']);
 		const pending = connection.subscribe(status);
 		client.emitReady();
 		await pending;
@@ -159,8 +159,74 @@ describe('DiscordConnection: dispatch', () => {
 		expect(connection.getState()).toBe('reconnecting');
 		client.emitStatus({ status: 'resumed', shardId: 0 });
 		expect(connection.getState()).toBe('ready');
-		expect(status.received.map((event) => event.data.status)).toEqual(['reconnecting', 'resumed']);
+		client.emitStatus({ status: 'disconnected', code: 1006, shardId: 0 });
+		client.emitStatus({ status: 'error', message: 'boom', shardId: 0 });
+		client.emitStatus({ status: 'warning', message: 'careful' });
+		expect(status.received.map((event) => event.name)).toEqual([
+			'botReconnecting',
+			'botDisconnected',
+			'botError',
+		]);
 		expect(status.received[0].data).toEqual({ status: 'reconnecting', shard_id: 0 });
+		expect(status.received[1].data).toEqual({ status: 'disconnected', code: 1006, shard_id: 0 });
+	});
+
+	it('emits the invalid session event before the fatal error', async () => {
+		const { client, connection } = setup();
+		const status = recorder(['botInvalidSession']);
+		const pending = connection.subscribe(status);
+		client.emitReady();
+		await pending;
+		client.emitStatus({ status: 'invalidated' });
+		expect(status.received.map((event) => event.name)).toEqual(['botInvalidSession']);
+		expect(status.fatal.map((error) => error.code)).toEqual(['invalidated']);
+	});
+
+	it('tells a Bot Ready trigger once when it becomes active, even on a connection already up', async () => {
+		const { client, connection } = setup();
+		const first = recorder(['botReady']);
+		const pending = connection.subscribe(first);
+		client.emitPacket(readyPacket(['g1']));
+		client.emitReady();
+		await pending;
+		expect(first.received).toEqual([]);
+		vi.advanceTimersByTime(0);
+		expect(first.received.map((event) => event.name)).toEqual(['botReady']);
+		expect(first.received[0].data).toEqual({ status: 'ready' });
+
+		const second = recorder(['botReady']);
+		await connection.subscribe(second);
+		vi.advanceTimersByTime(0);
+		expect(second.received.map((event) => event.name)).toEqual(['botReady']);
+		expect(first.received).toHaveLength(1);
+	});
+
+	it('gives a later READY and RESUMED packet to Bot Ready and Bot Resumed triggers', async () => {
+		const { client, connection } = setup();
+		const triggers = recorder(['botReady', 'botResumed']);
+		const pending = connection.subscribe(triggers);
+		client.emitReady();
+		await pending;
+		vi.advanceTimersByTime(0);
+		client.emitPacket(readyPacket(['g1']));
+		client.emitPacket(packet('RESUMED', {}));
+		expect(triggers.received.map((event) => event.name)).toEqual([
+			'botReady',
+			'botReady',
+			'botResumed',
+		]);
+		expect(triggers.received[1].gatewayType).toBe('READY');
+	});
+
+	it('does not announce Ready to a trigger that left before the announcement', async () => {
+		const { client, connection } = setup();
+		const trigger = recorder(['botReady']);
+		const pending = connection.subscribe(trigger);
+		client.emitReady();
+		const unsubscribe = await pending;
+		unsubscribe();
+		vi.advanceTimersByTime(0);
+		expect(trigger.received).toEqual([]);
 	});
 });
 
