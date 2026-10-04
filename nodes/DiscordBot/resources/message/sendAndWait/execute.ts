@@ -2,7 +2,7 @@ import { SEND_AND_WAIT_OPERATION, WAIT_INDEFINITELY } from 'n8n-workflow';
 import { buildMessage } from '../../../../../shared/builders/message/build';
 import { readMessageInput } from '../../../../../shared/builders/message/read';
 import { readModal } from '../../../../../shared/builders/modal/read';
-import { mapClickableButtons } from '../../../../../shared/sendAndWait/messageButtons';
+import { mapAnswerComponents } from '../../../../../shared/sendAndWait/messageComponents';
 import {
 	encodeWaitCustomId,
 	parseResumeUrl,
@@ -38,15 +38,18 @@ export const sendAndWait: OperationDefinition = {
 		}
 		const { baseUrl, target } = parseResumeUrl(context.functions.getSignedResumeUrl());
 		const config = readWaitConfig(context, itemIndex);
-		const ownButtons = config.responseType === 'messageButtons';
+		const ownComponents = config.responseType === 'messageComponents';
 		const input = await readMessageInput(context, itemIndex);
-		// The buttons of the message itself answer: each gets the custom ID that resumes this run.
+		// The buttons and select menus of the message itself answer: each gets the custom ID that
+		// resumes this run (the same codes as readWaitConfig).
+		const resumeId = (index: number): string =>
+			encodeWaitCustomId(target, `c${index.toString(36)}`);
 		const message = buildMessage(
-			ownButtons
-				? mapClickableButtons(input, (button, index) => ({
-						...button,
-						customId: encodeWaitCustomId(target, index.toString(36)),
-					}))
+			ownComponents
+				? mapAnswerComponents(input, {
+						button: (button, index) => ({ ...button, customId: resumeId(index) }),
+						select: (select, index) => ({ ...select, customId: resumeId(index) }),
+					})
 				: input,
 		);
 		// The Human in the Loop tool asks for approval with the text in its own Message parameter.
@@ -56,7 +59,7 @@ export const sendAndWait: OperationDefinition = {
 		if (toolMessage !== undefined) {
 			message.body.content = toolMessage.slice(0, MAX_CONTENT);
 		}
-		const built = ownButtons
+		const built = ownComponents
 			? message
 			: withWaitComponents(message, waitComponents(config, target));
 		const modal =

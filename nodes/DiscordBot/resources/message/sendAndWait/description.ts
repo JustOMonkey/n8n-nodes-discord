@@ -53,10 +53,10 @@ export const sendAndWaitProperties: INodeProperties[] = [
 				description: 'A button opening a modal; its fields are returned',
 			},
 			{
-				name: 'Message Buttons',
-				value: 'messageButtons',
+				name: 'Message Components',
+				value: 'messageComponents',
 				description:
-					'The buttons of the message above, in rows or in Components V2 blocks and containers, one output each',
+					'Every button and select menu of the message above, in rows or in Components V2 blocks and containers, one output each',
 			},
 			{
 				name: 'Select Menu',
@@ -260,8 +260,9 @@ export function sendAndWaitOutputs(
 		labels = ((parameters.selectChoices && parameters.selectChoices.choice) || []).map(
 			(entry, index) => labelOf(entry.label, 'Option ' + (index + 1)),
 		);
-	} else if (parameters.responseType === 'messageButtons') {
-		// Mirrors shared/sendAndWait/messageButtons.ts: clickable buttons in the order of the editor.
+	} else if (parameters.responseType === 'messageComponents') {
+		// Mirrors shared/sendAndWait/messageComponents.ts: buttons and select menus in the order of
+		// the editor; a Link or Premium button never answers.
 		labels = [];
 		const addButton = (entry: MessageButtonFields, prefix: string): void => {
 			const key = (field: string): string =>
@@ -271,8 +272,13 @@ export function sendAndWaitOutputs(
 				labels.push(labelOf(entry[key('label')], 'Button ' + (labels.length + 1)));
 			}
 		};
+		const addSelect = (entry: MessageButtonFields): void => {
+			labels.push(labelOf(entry.placeholder, 'Select ' + (labels.length + 1)));
+		};
 		const addBlock = (block: MessageButtonFields): void => {
-			if (block.blockType === 'buttons') {
+			if (block.blockType === 'select') {
+				addSelect(block);
+			} else if (block.blockType === 'buttons') {
 				((block.buttons && block.buttons.button) || []).forEach((entry) => addButton(entry, ''));
 			} else if (block.blockType === 'section' && block.accessoryType === 'button') {
 				addButton(block, 'accessory');
@@ -290,7 +296,9 @@ export function sendAndWaitOutputs(
 			});
 		} else {
 			((parameters.rows && parameters.rows.row) || []).forEach((row) => {
-				if (row.rowType !== 'select') {
+				if (row.rowType === 'select') {
+					addSelect(row);
+				} else {
 					((row.buttons && row.buttons.button) || []).forEach((entry) => addButton(entry, ''));
 				}
 			});

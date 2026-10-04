@@ -181,11 +181,12 @@ select menu or a form (a button opening a modal), pauses the execution and conti
 output of the answer: **Timeout** first, then one output per answer. The answer item has
 `choice`, `label`, `values` (select), `fields` (form), `user` and `member`.
 
-- **Message Buttons** uses the buttons of the message you build above, whatever its layout: rows of
-  buttons, or Components V2 blocks, containers and section buttons. Each button with a style other
-  than Link or Premium gets its own output, named by its label, in the order of the editor; the
-  custom ID you may set is returned as `choice`. It needs **Build in the Editor** (a JSON message
-  has no buttons the node can list).
+- **Message Components** waits for any interaction on the message you build above, whatever its
+  layout: rows, or Components V2 blocks, containers and section buttons. Every button (except Link
+  and Premium) and every select menu (text, user, role, mentionable, channel) gets its own output,
+  named by its label or placeholder, in the order of the editor. A select menu answers with the
+  options picked in it, in `values`; the custom ID you may set is returned as `choice`. It needs
+  **Build in the Editor** (a JSON message has no components the node can list).
 - Only the users and roles listed may answer; others get a private message.
 - n8n also offers it to AI agents as a **Human in the Loop** tool (Approve / Decline): the agent's
   message is sent with the buttons and the answer goes back to the agent.

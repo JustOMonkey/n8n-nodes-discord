@@ -8,7 +8,10 @@ import { buildButton, buildSelect } from '../../../../../shared/builders/message
 import { MessageBuildError } from '../../../../../shared/builders/message/errors';
 import type { BuiltMessage, ButtonStyleName } from '../../../../../shared/builders/message/types';
 import { integer, text, type ParameterSource } from '../../../../../shared/builders/params';
-import { clickableButtons, readButtonLayout } from '../../../../../shared/sendAndWait/messageButtons';
+import {
+	answerComponents,
+	readComponentLayout,
+} from '../../../../../shared/sendAndWait/messageComponents';
 import { parseIdList } from '../../../../../shared/events/filters';
 import { objects, toJson, type JsonObject } from '../../../../../shared/events/json';
 import {
@@ -17,7 +20,7 @@ import {
 	type ResumeTarget,
 } from '../../../../../shared/sendAndWait/codec';
 
-export type ResponseType = 'approval' | 'customButtons' | 'messageButtons' | 'select' | 'form';
+export type ResponseType = 'approval' | 'customButtons' | 'messageComponents' | 'select' | 'form';
 export type AfterResponse = 'disable' | 'delete' | 'nothing';
 
 export interface WaitChoice {
@@ -29,6 +32,8 @@ export interface WaitChoice {
 	readonly style?: ButtonStyleName;
 	readonly emoji?: string;
 	readonly description?: string;
+	/** Message Components: a select menu answers with the options picked in it. */
+	readonly kind?: 'button' | 'select';
 }
 
 export interface WaitConfig {
@@ -61,7 +66,7 @@ export function isHitlTool(nodeType: string): boolean {
 const RESPONSE_TYPES: readonly ResponseType[] = [
 	'approval',
 	'customButtons',
-	'messageButtons',
+	'messageComponents',
 	'select',
 	'form',
 ];
@@ -74,7 +79,7 @@ const UNIT_MS: Readonly<Record<(typeof WAIT_UNITS)[number], number>> = {
 	days: 86_400_000,
 };
 const MAX_BUTTONS = 5;
-const MAX_MESSAGE_BUTTONS = 25;
+const MAX_MESSAGE_COMPONENTS = 25;
 const MAX_OPTIONS = 25;
 const MAX_ROWS = 5;
 const MAX_COMPONENTS = 40;
@@ -94,6 +99,7 @@ function choice(fields: {
 	style?: ButtonStyleName;
 	emoji?: string;
 	description?: string;
+	kind?: 'button' | 'select';
 }): WaitChoice {
 	return Object.fromEntries(
 		Object.entries(fields).filter(([, entry]) => entry !== undefined),
@@ -107,23 +113,35 @@ function readChoices(
 	itemIndex: number,
 ): WaitChoice[] {
 	switch (responseType) {
-		case 'messageButtons': {
-			// One answer per clickable button of the message, in the order of the editor.
-			const buttons = clickableButtons(readButtonLayout(source, itemIndex));
-			if (buttons.length === 0 || buttons.length > MAX_MESSAGE_BUTTONS) {
+		case 'messageComponents': {
+			// One answer per button and select menu of the message, in the order of the editor.
+			const found = answerComponents(readComponentLayout(source, itemIndex));
+			if (found.length === 0 || found.length > MAX_MESSAGE_COMPONENTS) {
 				throw new MessageBuildError(
 					'Send and Wait',
-					`${buttons.length} clickable buttons in the message, between 1 and ${MAX_MESSAGE_BUTTONS} required (Link and Premium buttons do not count)`,
+					`${found.length} buttons and select menus in the message, between 1 and ${MAX_MESSAGE_COMPONENTS} required (Link and Premium buttons do not count)`,
 				);
 			}
-			return buttons.map((button, index) => {
-				const name = label(button.label, `Button ${index + 1}`);
+			return found.map((component, index) => {
+				// "c" keeps the code clear of the codes of the form and of the select response type.
+				const code = `c${index.toString(36)}`;
+				if (component.kind === 'select') {
+					const name = label(component.select.placeholder, `Select ${index + 1}`);
+					return choice({
+						code,
+						value: text(component.select.customId) ?? name,
+						label: name,
+						kind: 'select',
+					});
+				}
+				const name = label(component.button.label, `Button ${index + 1}`);
 				return choice({
-					code: index.toString(36),
-					value: text(button.customId) ?? name,
+					code,
+					value: text(component.button.customId) ?? name,
 					label: name,
-					style: pick(BUTTON_STYLES, button.style, 'primary'),
-					emoji: button.emoji,
+					style: pick(BUTTON_STYLES, component.button.style, 'primary'),
+					emoji: component.button.emoji,
+					kind: 'button',
 				});
 			});
 		}

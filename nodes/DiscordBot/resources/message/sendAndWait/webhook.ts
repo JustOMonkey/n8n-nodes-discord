@@ -37,11 +37,13 @@ function resolveAnswer(
 	if (answer === undefined) {
 		return undefined;
 	}
+	// A select menu of the message answers with the options picked in it.
+	const picked = answer.kind === 'select' && config.responseType === 'messageComponents';
 	return {
 		output: index + 1,
 		value: answer.value,
 		label: answer.label,
-		values: choice === SELECT_CHOICE ? [answer.value] : [],
+		values: picked ? selected : choice === SELECT_CHOICE ? [answer.value] : [],
 		fields: config.responseType === 'form' ? flattenModalFields(data.components) : {},
 	};
 }
