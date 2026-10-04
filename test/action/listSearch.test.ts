@@ -1,14 +1,17 @@
 import { DiscordAPIError } from 'discord.js';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
 	cacheSize,
 	channelPage,
+	currentGuild,
 	clearListCache,
 	listChannels,
 	listGuilds,
 	listMembers,
 	listRoles,
+	searchChannels,
 } from '../../nodes/DiscordBot/listSearch';
+import { DiscordConnectionRegistry } from '../../shared/connection/registry';
 import { FakeRest, type RecordedCall } from '../helpers/fakeRest';
 
 beforeEach(() => clearListCache());
@@ -154,5 +157,38 @@ describe('role and member lists', () => {
 			await listRoles(fake as never, String(100000000000000000n + BigInt(guild)));
 		}
 		expect(cacheSize()).toBeLessThanOrEqual(200);
+	});
+});
+
+describe('list search without the server parameter', () => {
+	// n8n throws "Could not find property" for a parameter the operation does not have, such as
+	// the server of Message → Send; the list then covers every server of the bot.
+	const noGuild = () => {
+		throw new Error('Could not find property');
+	};
+
+	it('currentGuild gives undefined instead of throwing', () => {
+		expect(currentGuild({ getCurrentNodeParameter: noGuild } as never)).toBeUndefined();
+		expect(currentGuild({ getCurrentNodeParameter: () => '  123  ' } as never)).toBe('123');
+		expect(currentGuild({ getCurrentNodeParameter: () => '' } as never)).toBeUndefined();
+	});
+
+	it('searchChannels lists the channels of every server when the operation has no server', async () => {
+		const registry = DiscordConnectionRegistry.global();
+		const spy = vi
+			.spyOn(registry, 'withRest')
+			.mockImplementation(async (_options, fn) => await fn(rest() as never));
+		try {
+			const result = await searchChannels.call(
+				{
+					getCredentials: async () => ({ botToken: 'token' }),
+					getCurrentNodeParameter: noGuild,
+				} as never,
+				'gen',
+			);
+			expect(result.results).toEqual([{ name: 'Gaming › #general', value: '1' }]);
+		} finally {
+			spy.mockRestore();
+		}
 	});
 });

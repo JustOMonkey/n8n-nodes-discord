@@ -50,7 +50,6 @@ describe('messageProperties', () => {
 		).toEqual([
 			'buttons',
 			'container',
-			'endContainer',
 			'file',
 			'mediaGallery',
 			'section',

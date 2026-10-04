@@ -103,10 +103,8 @@ export interface MediaItemInput {
 	spoiler: boolean;
 }
 
-/** One entry of the flat Components V2 block list (see blocks.ts). */
-export type BlockInput =
-	| { type: 'container'; accentColor?: string; spoiler: boolean }
-	| { type: 'endContainer' }
+/** A Components V2 block that can sit in a container or at the top level (see blocks.ts). */
+export type ChildBlockInput =
 	| { type: 'text'; content: string }
 	| {
 			type: 'section';
@@ -120,6 +118,11 @@ export type BlockInput =
 	| { type: 'buttons'; buttons: ButtonInput[] }
 	| { type: 'select'; select: SelectInput }
 	| { type: 'file'; url: string; spoiler: boolean };
+
+/** One entry of the Components V2 block list; a container holds child blocks, containers do not nest. */
+export type BlockInput =
+	| { type: 'container'; accentColor?: string; spoiler: boolean; children: ChildBlockInput[] }
+	| ChildBlockInput;
 
 export type MessageInput =
 	| {

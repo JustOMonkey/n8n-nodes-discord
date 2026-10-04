@@ -15,7 +15,7 @@ import { isJsonObject, toJson, type JsonObject } from '../../events/json';
 import { buildButton, buildRow } from './components';
 import { parseColor } from './embeds';
 import { attempt, MessageBuildError } from './errors';
-import type { BlockInput } from './types';
+import type { BlockInput, ChildBlockInput } from './types';
 
 export const FLAG_IS_COMPONENTS_V2 = 1 << 15;
 
@@ -26,7 +26,6 @@ const ATTACHMENT_URL = 'attachment://';
 
 const BLOCK_LABELS: Readonly<Record<BlockInput['type'], string>> = {
 	container: 'Container',
-	endContainer: 'End Container',
 	text: 'Text',
 	section: 'Section',
 	mediaGallery: 'Media Gallery',
@@ -44,8 +43,6 @@ type ChildBuilder =
 	| FileBuilder
 	| ActionRowBuilder<MessageActionRowComponentBuilder>;
 
-type ChildBlock = Exclude<BlockInput, { type: 'container' } | { type: 'endContainer' }>;
-
 function textDisplay(content: string, location: string): TextDisplayBuilder {
 	if (content.trim() === '') {
 		throw new MessageBuildError(location, 'the text is empty');
@@ -53,7 +50,7 @@ function textDisplay(content: string, location: string): TextDisplayBuilder {
 	return new TextDisplayBuilder().setContent(content);
 }
 
-function buildChild(block: ChildBlock, location: string): ChildBuilder {
+function buildChild(block: ChildBlockInput, location: string): ChildBuilder {
 	switch (block.type) {
 		case 'text':
 			return attempt(location, () => textDisplay(block.content, location));
@@ -137,12 +134,6 @@ function addToContainer(container: ContainerBuilder, child: ChildBuilder): void 
 	else container.addActionRowComponents(child);
 }
 
-interface OpenContainer {
-	builder: ContainerBuilder;
-	location: string;
-	children: number;
-}
-
 /** Every component counts towards Discord's limit of 40, nested ones included. */
 export function countComponents(components: JsonObject[]): number {
 	return components.reduce((total, component) => {
@@ -154,46 +145,40 @@ export function countComponents(components: JsonObject[]): number {
 	}, 0);
 }
 
+function buildContainer(
+	block: Extract<BlockInput, { type: 'container' }>,
+	location: string,
+): ContainerBuilder {
+	if (block.children.length === 0) {
+		throw new MessageBuildError(location, 'the container is empty');
+	}
+	const container = attempt(location, () => {
+		const builder = new ContainerBuilder();
+		if (block.accentColor) builder.setAccentColor(parseColor(block.accentColor, location));
+		if (block.spoiler) builder.setSpoiler(true);
+		return builder;
+	});
+	block.children.forEach((child, index) => {
+		const childLocation = `${location} › Block ${index + 1} (${BLOCK_LABELS[child.type]})`;
+		// The type forbids it, but a JSON-fed or future caller could still nest one.
+		if ((child as { type: string }).type === 'container') {
+			throw new MessageBuildError(childLocation, 'a container cannot hold another container');
+		}
+		addToContainer(container, buildChild(child, childLocation));
+	});
+	return container;
+}
+
 export function buildBlocks(blocks: BlockInput[]): JsonObject[] {
 	if (blocks.length === 0) {
 		throw new MessageBuildError('Blocks', 'add at least one block');
 	}
-	const topLevel: Array<ChildBuilder | ContainerBuilder> = [];
-	let open: OpenContainer | undefined;
-	const close = (): void => {
-		if (open === undefined) return;
-		if (open.children === 0) {
-			throw new MessageBuildError(open.location, 'the container is empty');
-		}
-		topLevel.push(open.builder);
-		open = undefined;
-	};
-	blocks.forEach((block, index) => {
+	const topLevel = blocks.map((block, index) => {
 		const location = `Block ${index + 1} (${BLOCK_LABELS[block.type]})`;
-		if (block.type === 'container') {
-			close();
-			const builder = attempt(location, () => {
-				const container = new ContainerBuilder();
-				if (block.accentColor) container.setAccentColor(parseColor(block.accentColor, location));
-				if (block.spoiler) container.setSpoiler(true);
-				return container;
-			});
-			open = { builder, location, children: 0 };
-			return;
-		}
-		if (block.type === 'endContainer') {
-			close();
-			return;
-		}
-		const child = buildChild(block, location);
-		if (open === undefined) {
-			topLevel.push(child);
-		} else {
-			addToContainer(open.builder, child);
-			open.children += 1;
-		}
+		return block.type === 'container'
+			? buildContainer(block, location)
+			: buildChild(block, location);
 	});
-	close();
 	const json = topLevel.map((component) => toJson(attempt('Blocks', () => component.toJSON())));
 	const count = countComponents(json);
 	if (count > MAX_COMPONENTS) {

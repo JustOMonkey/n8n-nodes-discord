@@ -113,21 +113,29 @@ describe('readMessageInput', () => {
 				content: 'left over',
 				'embeds.embed': [{ title: 'left over' }],
 				'blocks.block': [
-					{ blockType: 'container', accentColor: '#5865F2', spoiler: false },
-					{ blockType: 'text', textContent: '## Hello' },
 					{
-						blockType: 'section',
-						sectionText1: 'First',
-						sectionText2: 'Second',
-						accessoryType: 'thumbnail',
-						thumbnailUrl: 'https://x.y/a.png',
+						blockType: 'container',
+						accentColor: '#5865F2',
+						spoiler: false,
+						children: {
+							block: [
+								{ blockType: 'text', textContent: '## Hello' },
+								{
+									blockType: 'section',
+									sectionText1: 'First',
+									sectionText2: 'Second',
+									accessoryType: 'thumbnail',
+									thumbnailUrl: 'https://x.y/a.png',
+								},
+								{ blockType: 'separator', divider: true, spacing: 'large' },
+								{
+									blockType: 'mediaGallery',
+									items: { item: [{ url: 'https://x.y/b.png', spoiler: true }] },
+								},
+							],
+						},
 					},
-					{ blockType: 'separator', divider: true, spacing: 'large' },
-					{
-						blockType: 'mediaGallery',
-						items: { item: [{ url: 'https://x.y/b.png', spoiler: true }] },
-					},
-					{ blockType: 'endContainer' },
+					{ blockType: 'text', textContent: 'After the container' },
 				],
 			}),
 			0,
@@ -135,16 +143,22 @@ describe('readMessageInput', () => {
 		expect(input).toEqual({
 			mode: 'componentsV2',
 			blocks: [
-				{ type: 'container', accentColor: '#5865F2', spoiler: false },
-				{ type: 'text', content: '## Hello' },
 				{
-					type: 'section',
-					texts: ['First', 'Second'],
-					accessory: { type: 'thumbnail', url: 'https://x.y/a.png', spoiler: false },
+					type: 'container',
+					accentColor: '#5865F2',
+					spoiler: false,
+					children: [
+						{ type: 'text', content: '## Hello' },
+						{
+							type: 'section',
+							texts: ['First', 'Second'],
+							accessory: { type: 'thumbnail', url: 'https://x.y/a.png', spoiler: false },
+						},
+						{ type: 'separator', divider: true, spacing: 'large' },
+						{ type: 'mediaGallery', items: [{ url: 'https://x.y/b.png', spoiler: true }] },
+					],
 				},
-				{ type: 'separator', divider: true, spacing: 'large' },
-				{ type: 'mediaGallery', items: [{ url: 'https://x.y/b.png', spoiler: true }] },
-				{ type: 'endContainer' },
+				{ type: 'text', content: 'After the container' },
 			],
 			files: [],
 			options: { tts: false, silent: false, suppressEmbeds: false, stickerIds: [] },
@@ -213,5 +227,22 @@ describe('readMessageInput', () => {
 			roles: ['323456789012345678'],
 			repliedUser: true,
 		});
+	});
+});
+
+describe('readMessageInput: containers', () => {
+	const read = (blocks: unknown[]) =>
+		readMessageInput(context({ messageMode: 'ui', componentsV2: true, 'blocks.block': blocks }), 0);
+
+	it('reads an empty container as one without blocks, which building then refuses', async () => {
+		expect(await read([{ blockType: 'container' }])).toMatchObject({
+			blocks: [{ type: 'container', spoiler: false, children: [] }],
+		});
+	});
+
+	it('refuses a container among the blocks of a container', async () => {
+		await expect(
+			read([{ blockType: 'container', children: { block: [{ blockType: 'container' }] } }]),
+		).rejects.toThrow('a container cannot hold another container');
 	});
 });

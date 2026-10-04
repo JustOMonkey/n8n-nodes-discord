@@ -176,16 +176,10 @@ export async function searchChannels(
 	filter?: string,
 	paginationToken?: string,
 ): Promise<INodeListSearchResult> {
-	const guild = this.getCurrentNodeParameter('guild', { extractValue: true });
+	const guild = currentGuild(this);
 	return await withListRest(
 		this,
-		async (rest) =>
-			await channelPage(
-				rest,
-				typeof guild === 'string' ? guild : undefined,
-				filter,
-				paginationToken,
-			),
+		async (rest) => await channelPage(rest, guild, filter, paginationToken),
 	);
 }
 
@@ -238,8 +232,24 @@ export async function listMembers(
 		.filter((item): item is INodeListSearchItems => item !== undefined);
 }
 
-function currentGuild(context: ILoadOptionsFunctions): string | undefined {
-	const guild = context.getCurrentNodeParameter('guild', { extractValue: true });
+/**
+ * A parameter of the node being edited. n8n throws "Could not find property" for a parameter the
+ * current operation does not have (Message → Send has no server), which must not break the list.
+ */
+export function currentParameter(
+	context: ILoadOptionsFunctions,
+	name: string,
+	extractValue = false,
+): unknown {
+	try {
+		return context.getCurrentNodeParameter(name, extractValue ? { extractValue: true } : undefined);
+	} catch {
+		return undefined;
+	}
+}
+
+export function currentGuild(context: ILoadOptionsFunctions): string | undefined {
+	const guild = currentParameter(context, 'guild', true);
 	return typeof guild === 'string' && guild.trim() !== '' ? guild.trim() : undefined;
 }
 

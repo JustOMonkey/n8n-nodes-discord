@@ -4,6 +4,7 @@ import { flag, integer, record, records, text, type BuilderReadContext } from '.
 import { MessageBuildError } from './errors';
 import {
 	type BlockInput,
+	type ChildBlockInput,
 	type ButtonInput,
 	type ButtonStyleName,
 	type EmbedInput,
@@ -110,15 +111,25 @@ function readRow(entry: JsonObject): RowInput {
 }
 
 function readBlock(entry: JsonObject): BlockInput {
+	if (entry.blockType === 'container') {
+		return compact({
+			type: 'container' as const,
+			accentColor: text(entry.accentColor),
+			spoiler: flag(entry.spoiler),
+			children: records(entry.children, 'block').map((child) => {
+				if (child.blockType === 'container') {
+					throw new MessageBuildError('Container', 'a container cannot hold another container');
+				}
+				return readChildBlock(child);
+			}),
+		});
+	}
+	return readChildBlock(entry);
+}
+
+/** A block that is not a container; a container among a container's blocks is refused when building. */
+function readChildBlock(entry: JsonObject): ChildBlockInput {
 	switch (entry.blockType) {
-		case 'container':
-			return compact({
-				type: 'container' as const,
-				accentColor: text(entry.accentColor),
-				spoiler: flag(entry.spoiler),
-			});
-		case 'endContainer':
-			return { type: 'endContainer' };
 		case 'section': {
 			const texts = [entry.sectionText1, entry.sectionText2, entry.sectionText3]
 				.map((value) => text(value))

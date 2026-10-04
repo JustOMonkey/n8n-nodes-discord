@@ -214,8 +214,7 @@ const EMBED_FIELDS: INodeProperties[] = [
 
 const BLOCK_TYPE_OPTIONS: INodePropertyOptions[] = [
 	{ name: 'Buttons', value: 'buttons', description: 'A row of up to 5 buttons' },
-	{ name: 'Container', value: 'container', description: 'Starts a box grouping the next blocks' },
-	{ name: 'End Container', value: 'endContainer', description: 'Closes the current container' },
+	{ name: 'Container', value: 'container', description: 'A box that holds other blocks' },
 	{ name: 'File', value: 'file', description: 'A file sent with this message' },
 	{ name: 'Media Gallery', value: 'mediaGallery', description: 'Up to 10 images or videos' },
 	{
@@ -238,27 +237,16 @@ function onlyFor(types: string[], properties: INodeProperties[]): INodePropertie
 	}));
 }
 
-const BLOCK_FIELDS: INodeProperties[] = [
-	{
-		displayName: 'Block Type',
-		name: 'blockType',
-		type: 'options',
-		options: BLOCK_TYPE_OPTIONS,
-		default: 'text',
-	},
-	...onlyFor(
-		['container'],
-		[
-			{ displayName: 'Accent Color', name: 'accentColor', type: 'color', default: '' },
-			{
-				displayName: 'Spoiler',
-				name: 'spoiler',
-				type: 'boolean',
-				default: false,
-				description: 'Whether the container is blurred until clicked',
-			},
-		],
-	),
+const blockTypeField = (options: INodePropertyOptions[]): INodeProperties => ({
+	displayName: 'Block Type',
+	name: 'blockType',
+	type: 'options',
+	options,
+	default: 'text',
+});
+
+/** Fields of every block but the container; they also serve the blocks inside a container. */
+const CONTENT_FIELDS: INodeProperties[] = [
 	...onlyFor(
 		['text'],
 		[
@@ -427,6 +415,39 @@ const BLOCK_FIELDS: INodeProperties[] = [
 			},
 		],
 	),
+];
+
+/** A container holds the other blocks; containers cannot nest (Discord refuses it). */
+const CHILD_BLOCK_FIELDS: INodeProperties[] = [
+	blockTypeField(BLOCK_TYPE_OPTIONS.filter((option) => option.value !== 'container')),
+	...CONTENT_FIELDS,
+];
+
+const BLOCK_FIELDS: INodeProperties[] = [
+	blockTypeField(BLOCK_TYPE_OPTIONS),
+	...onlyFor(
+		['container'],
+		[
+			{ displayName: 'Accent Color', name: 'accentColor', type: 'color', default: '' },
+			{
+				displayName: 'Spoiler',
+				name: 'spoiler',
+				type: 'boolean',
+				default: false,
+				description: 'Whether the container is blurred until clicked',
+			},
+			{
+				displayName: 'Blocks in the Container',
+				name: 'children',
+				type: 'fixedCollection',
+				typeOptions: { multipleValues: true, sortable: true },
+				placeholder: 'Add Block',
+				default: {},
+				options: [{ displayName: 'Block', name: 'block', values: CHILD_BLOCK_FIELDS }],
+			},
+		],
+	),
+	...CONTENT_FIELDS,
 ];
 
 const ROW_FIELDS: INodeProperties[] = [

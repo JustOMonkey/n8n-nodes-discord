@@ -162,7 +162,8 @@ These resources use the REST API only: they work without the Gateway.
 
 - **Build in the Editor**: content, up to 10 embeds, rows of buttons or select menus, a poll —
   or, with **Components V2**, a list of layout blocks (Container, Text, Section with a button or
-  thumbnail, Media Gallery, Separator, Buttons, Select, File).
+  thumbnail, Media Gallery, Separator, Buttons, Select, File). Add Block offers every block; a
+  **Container** has its own Add Block list for the blocks inside it (containers do not nest).
 - **JSON**: paste a raw Discord message payload, e.g. from <https://discord.builders>.
 - **Files**: from binary properties or URLs, referenced in embeds and blocks as
   `attachment://<file name>`.
