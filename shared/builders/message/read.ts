@@ -101,7 +101,7 @@ function readEmbed(entry: JsonObject): EmbedInput {
 	});
 }
 
-function readRow(entry: JsonObject): RowInput {
+export function readRow(entry: JsonObject): RowInput {
 	return entry.rowType === 'select'
 		? { type: 'select', select: readSelect(entry) }
 		: {
@@ -110,7 +110,7 @@ function readRow(entry: JsonObject): RowInput {
 			};
 }
 
-function readBlock(entry: JsonObject): BlockInput {
+export function readBlock(entry: JsonObject): BlockInput {
 	if (entry.blockType === 'container') {
 		return compact({
 			type: 'container' as const,

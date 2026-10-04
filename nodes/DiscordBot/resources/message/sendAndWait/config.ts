@@ -8,6 +8,7 @@ import { buildButton, buildSelect } from '../../../../../shared/builders/message
 import { MessageBuildError } from '../../../../../shared/builders/message/errors';
 import type { BuiltMessage, ButtonStyleName } from '../../../../../shared/builders/message/types';
 import { integer, text, type ParameterSource } from '../../../../../shared/builders/params';
+import { clickableButtons, readButtonLayout } from '../../../../../shared/sendAndWait/messageButtons';
 import { parseIdList } from '../../../../../shared/events/filters';
 import { objects, toJson, type JsonObject } from '../../../../../shared/events/json';
 import {
@@ -16,7 +17,7 @@ import {
 	type ResumeTarget,
 } from '../../../../../shared/sendAndWait/codec';
 
-export type ResponseType = 'approval' | 'customButtons' | 'select' | 'form';
+export type ResponseType = 'approval' | 'customButtons' | 'messageButtons' | 'select' | 'form';
 export type AfterResponse = 'disable' | 'delete' | 'nothing';
 
 export interface WaitChoice {
@@ -57,7 +58,13 @@ export function isHitlTool(nodeType: string): boolean {
 	return nodeType.endsWith('HitlTool');
 }
 
-const RESPONSE_TYPES: readonly ResponseType[] = ['approval', 'customButtons', 'select', 'form'];
+const RESPONSE_TYPES: readonly ResponseType[] = [
+	'approval',
+	'customButtons',
+	'messageButtons',
+	'select',
+	'form',
+];
 const AFTER_RESPONSES: readonly AfterResponse[] = ['disable', 'delete', 'nothing'];
 const BUTTON_STYLES: readonly ButtonStyleName[] = ['primary', 'secondary', 'success', 'danger'];
 const WAIT_UNITS = ['minutes', 'hours', 'days'] as const;
@@ -67,6 +74,7 @@ const UNIT_MS: Readonly<Record<(typeof WAIT_UNITS)[number], number>> = {
 	days: 86_400_000,
 };
 const MAX_BUTTONS = 5;
+const MAX_MESSAGE_BUTTONS = 25;
 const MAX_OPTIONS = 25;
 const MAX_ROWS = 5;
 const MAX_COMPONENTS = 40;
@@ -95,8 +103,30 @@ function choice(fields: {
 function readChoices(
 	get: (name: string, fallback: unknown) => unknown,
 	responseType: ResponseType,
+	source: ParameterSource,
+	itemIndex: number,
 ): WaitChoice[] {
 	switch (responseType) {
+		case 'messageButtons': {
+			// One answer per clickable button of the message, in the order of the editor.
+			const buttons = clickableButtons(readButtonLayout(source, itemIndex));
+			if (buttons.length === 0 || buttons.length > MAX_MESSAGE_BUTTONS) {
+				throw new MessageBuildError(
+					'Send and Wait',
+					`${buttons.length} clickable buttons in the message, between 1 and ${MAX_MESSAGE_BUTTONS} required (Link and Premium buttons do not count)`,
+				);
+			}
+			return buttons.map((button, index) => {
+				const name = label(button.label, `Button ${index + 1}`);
+				return choice({
+					code: index.toString(36),
+					value: text(button.customId) ?? name,
+					label: name,
+					style: pick(BUTTON_STYLES, button.style, 'primary'),
+					emoji: button.emoji,
+				});
+			});
+		}
 		case 'customButtons': {
 			const entries = objects(get('choices.choice', []));
 			if (entries.length === 0 || entries.length > MAX_BUTTONS) {
@@ -177,7 +207,7 @@ export function readWaitConfig(
 	const placeholder = text(get('selectPlaceholder', ''));
 	return {
 		responseType,
-		choices: readChoices(get, responseType),
+		choices: readChoices(get, responseType, source, itemIndex),
 		...(placeholder === undefined ? {} : { selectPlaceholder: placeholder }),
 		formButtonLabel: label(get('formButtonLabel', 'Respond'), 'Respond'),
 		allowedUserIds: parseIdList(get('allowedUserIds', '')),

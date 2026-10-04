@@ -2,6 +2,7 @@ import { SEND_AND_WAIT_OPERATION, WAIT_INDEFINITELY } from 'n8n-workflow';
 import { buildMessage } from '../../../../../shared/builders/message/build';
 import { readMessageInput } from '../../../../../shared/builders/message/read';
 import { readModal } from '../../../../../shared/builders/modal/read';
+import { mapClickableButtons } from '../../../../../shared/sendAndWait/messageButtons';
 import {
 	encodeWaitCustomId,
 	parseResumeUrl,
@@ -37,7 +38,17 @@ export const sendAndWait: OperationDefinition = {
 		}
 		const { baseUrl, target } = parseResumeUrl(context.functions.getSignedResumeUrl());
 		const config = readWaitConfig(context, itemIndex);
-		const message = buildMessage(await readMessageInput(context, itemIndex));
+		const ownButtons = config.responseType === 'messageButtons';
+		const input = await readMessageInput(context, itemIndex);
+		// The buttons of the message itself answer: each gets the custom ID that resumes this run.
+		const message = buildMessage(
+			ownButtons
+				? mapClickableButtons(input, (button, index) => ({
+						...button,
+						customId: encodeWaitCustomId(target, index.toString(36)),
+					}))
+				: input,
+		);
 		// The Human in the Loop tool asks for approval with the text in its own Message parameter.
 		const toolMessage = isHitlTool(context.node.type)
 			? text(context.getNodeParameter('message', itemIndex, ''))
@@ -45,7 +56,9 @@ export const sendAndWait: OperationDefinition = {
 		if (toolMessage !== undefined) {
 			message.body.content = toolMessage.slice(0, MAX_CONTENT);
 		}
-		const built = withWaitComponents(message, waitComponents(config, target));
+		const built = ownButtons
+			? message
+			: withWaitComponents(message, waitComponents(config, target));
 		const modal =
 			config.responseType === 'form'
 				? readModal(context, itemIndex, { customId: encodeWaitCustomId(target, FORM_SUBMIT) })

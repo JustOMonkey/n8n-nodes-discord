@@ -53,6 +53,12 @@ export const sendAndWaitProperties: INodeProperties[] = [
 				description: 'A button opening a modal; its fields are returned',
 			},
 			{
+				name: 'Message Buttons',
+				value: 'messageButtons',
+				description:
+					'The buttons of the message above, in rows or in Components V2 blocks and containers, one output each',
+			},
+			{
 				name: 'Select Menu',
 				value: 'select',
 				description: 'One choice in a list, one output per option',
@@ -213,10 +219,20 @@ export const sendAndWaitProperties: INodeProperties[] = [
 	},
 ];
 
+interface MessageButtonFields {
+	[field: string]: unknown;
+	buttons?: { button?: MessageButtonFields[] };
+	children?: { block?: MessageButtonFields[] };
+}
+
 interface SendAndWaitOutputParameters {
 	resource?: unknown;
 	operation?: unknown;
 	responseType?: unknown;
+	messageMode?: unknown;
+	componentsV2?: unknown;
+	rows?: { row?: MessageButtonFields[] };
+	blocks?: { block?: MessageButtonFields[] };
 	approveLabel?: unknown;
 	declineLabel?: unknown;
 	choices?: { choice?: Array<{ label?: unknown }> };
@@ -244,6 +260,41 @@ export function sendAndWaitOutputs(
 		labels = ((parameters.selectChoices && parameters.selectChoices.choice) || []).map(
 			(entry, index) => labelOf(entry.label, 'Option ' + (index + 1)),
 		);
+	} else if (parameters.responseType === 'messageButtons') {
+		// Mirrors shared/sendAndWait/messageButtons.ts: clickable buttons in the order of the editor.
+		labels = [];
+		const addButton = (entry: MessageButtonFields, prefix: string): void => {
+			const key = (field: string): string =>
+				prefix === '' ? field : prefix + field.charAt(0).toUpperCase() + field.slice(1);
+			const style = entry[key('style')];
+			if (style !== 'link' && style !== 'premium') {
+				labels.push(labelOf(entry[key('label')], 'Button ' + (labels.length + 1)));
+			}
+		};
+		const addBlock = (block: MessageButtonFields): void => {
+			if (block.blockType === 'buttons') {
+				((block.buttons && block.buttons.button) || []).forEach((entry) => addButton(entry, ''));
+			} else if (block.blockType === 'section' && block.accessoryType === 'button') {
+				addButton(block, 'accessory');
+			}
+		};
+		if (parameters.messageMode === 'json') {
+			labels = [];
+		} else if (parameters.componentsV2 === true) {
+			((parameters.blocks && parameters.blocks.block) || []).forEach((block) => {
+				if (block.blockType === 'container') {
+					((block.children && block.children.block) || []).forEach(addBlock);
+				} else {
+					addBlock(block);
+				}
+			});
+		} else {
+			((parameters.rows && parameters.rows.row) || []).forEach((row) => {
+				if (row.rowType !== 'select') {
+					((row.buttons && row.buttons.button) || []).forEach((entry) => addButton(entry, ''));
+				}
+			});
+		}
 	} else if (parameters.responseType === 'form') {
 		labels = ['Submitted'];
 	} else {
