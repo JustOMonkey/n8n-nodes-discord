@@ -24,8 +24,8 @@ previous version of edited or deleted messages.
 
 ## Discord Bot Trigger
 
-Pick a **Category**, then an **Event** of that category, like the resource and operation of the
-Discord Bot node. The categories follow the
+Pick one **Event** in a single list sorted by category ("Message: Created", "Server: Member Joined"…).
+The categories follow the
 [gateway events of the Discord documentation](https://docs.discord.com/developers/events/gateway-events#receive-events):
 
 | Category | Events |

@@ -41,7 +41,7 @@ export class DiscordBotTrigger implements INodeType {
 		icon: { light: 'file:../../icons/discord.svg', dark: 'file:../../icons/discord.dark.svg' },
 		group: ['trigger'],
 		version: 1,
-		subtitle: '={{$parameter["category"]}}: {{$parameter["event"]}}',
+		subtitle: '={{$parameter["event"]}}',
 		description: 'Listen to Discord gateway events through one shared bot connection',
 		defaults: {
 			name: 'Discord Bot Trigger',

@@ -11,7 +11,7 @@ Aujourd'hui le trigger propose **101 événements dans une seule liste triée**,
 3. **Le démarrage du bot est opaque.** Le bot est en ligne tant qu'au moins un workflow actif contient un Discord Bot Trigger, quel que soit l'événement. Rien n'indique quel trigger « allume » le bot, et le seul candidat (« Connection Status Changed ») n'est pas un événement Discord.
 
 **Terminé quand** :
-1. le trigger propose **Category** puis **Event**, avec les catégories de la page officielle « Receive events » de Discord (<https://docs.discord.com/developers/events/gateway-events#receive-events>) ;
+1. le trigger propose une liste **Event** unique, triée par catégorie (« Message: Created »), avec les catégories de la page officielle « Receive events » de Discord (<https://docs.discord.com/developers/events/gateway-events#receive-events>) ;
 2. chaque événement est étiqueté : un événement officiel porte le nom du paquet Gateway ; les autres portent le suffixe **« (derived) »** et une description qui dit comment ils sont calculés ;
 3. le trigger **Bot → Ready** existe et met le bot en ligne ; « Connection Status Changed » disparaît ;
 4. `npm test`, `npm run lint` et `npm run build` passent ; la liste des événements est documentée dans le README.
@@ -22,9 +22,9 @@ Aujourd'hui le trigger propose **101 événements dans une seule liste triée**,
 
 | Sujet | Décision |
 |---|---|
-| Structure | Un seul node, deux listes : **Category** (`category`) puis **Event** (`event`). Même principe que **Resource** / **Operation** du node d'action. |
+| Structure | Un seul node, une seule liste **Event** dont les entrées sont préfixées par leur catégorie (« Message: Created »). Deux listes (Category puis Event) ont été essayées et abandonnées : le panneau n8n n'affiche que le premier paramètre `event` (§5). |
 | Catégories | Celles de la doc Discord (§3). Membres et rôles restent sous **Guild** comme dans la doc. |
-| Libellés | Le préfixe « Catégorie: » disparaît des noms d'événements (la catégorie est déjà choisie). Les événements calculés finissent par « (derived) ». |
+| Libellés | « Catégorie: Libellé » dans la liste du node ; le catalogue garde le libellé court. Les événements calculés finissent par « (derived) ». |
 | Identifiants | Inchangés (`messageCreate`, `guildMemberAdd`…), sauf `connectionStatus` (supprimé). Aucune migration : le package n'est pas encore diffusé. |
 | Démarrage | Nouveaux événements **Bot → Ready**, **Resumed**, etc. (§4). N'importe quel trigger actif garde le bot en ligne ; Bot → Ready en est la façon explicite et documentée. |
 | Paquets sans événement | Les paquets Gateway qui n'ont pas d'entrée (`CHANNEL_INFO`, `RATE_LIMITED`) en reçoivent une : le trigger couvre alors tous les paquets de `GatewayDispatchEvents`. « Raw » reste pour les paquets futurs. |
@@ -89,18 +89,21 @@ Un Bot → Ready qui part à chaque activation de workflow peut surprendre (une 
 
 ## 5. Interface n8n
 
-- Nouveau paramètre `category` (type `options`, `noDataExpression: true`) placé avant `event`, valeur par défaut `message`.
-- `event` devient **un paramètre par catégorie** : même nom `event`, même type `options`, chacun avec `displayOptions.show.category = [<catégorie>]` et ses options triées par nom. Les `displayOptions` existants qui lisent `/event` (filtres, intents, notices) continuent de fonctionner sans changement, puisque le nom du paramètre ne change pas.
-- Les options d'événement gardent `action` (« On message created ») pour que le panneau des nodes n8n liste chaque événement, regroupé par catégorie quand n8n le permet. Le regroupement par `category` dans le panneau est à vérifier dans n8n (le nom du paramètre qui le pilote est `resource` pour les nodes d'action) ; si besoin, `category` est renommé `resource`, ce qui ne change rien au reste de la spec.
-- `subtitle` du node : `={{$parameter["category"]}}: {{$parameter["event"]}}`.
-- Le nom du node reste « Discord Bot Trigger » (cf. mémoire de nommage : regroupé avec le node d'action).
+**Révisé après essai (2026-10-04).** La première version proposait un paramètre `category` suivi d'un paramètre `event` par catégorie. Le panneau des nodes n8n ne construit la liste des triggers qu'à partir du **premier** paramètre `event` : il n'affichait que les 8 événements de la catégorie Bot. La version retenue :
+
+- **Un seul paramètre `event`** de 108 options, sans paramètre `category`.
+- Chaque option s'appelle « Catégorie: Libellé » (« Message: Created », « Server: Member Joined », « Message: Bot Mentioned (derived) »), triée ensemble : les catégories se regroupent dans la liste.
+- Chaque option garde son `action` (« On message created », sans « (derived) ») pour la liste du panneau.
+- Les `displayOptions` qui lisent `/event` ne changent pas.
+- `CATEGORIES` reste la source du nom des catégories ; `category` et `kind` restent dans le catalogue.
+- Le nom du node reste « Discord Bot Trigger ».
 
 ## 6. Catalogue
 
 `shared/events/catalog.ts` :
 
 - `EventDefinition` gagne `category: EventCategory` (union des identifiants du §3) et `kind: 'gateway' | 'derived' | 'interaction' | 'connection' | 'raw'`. Le booléen `derived` est remplacé par `kind` (les usages de `derived` sont migrés).
-- `displayName` devient le libellé court (« Created », « Role Added (derived) ») ; `category` porte la catégorie. Les libellés « Catégorie: Label » sont supprimés.
+- `displayName` devient le libellé court (« Created », « Role Added (derived) ») ; `category` porte la catégorie ; la description du node les assemble en « Catégorie: Libellé ».
 - Une table `CATEGORIES` (identifiant, libellé affiché, description) ordonne les catégories ; `eventsInCategory(category)` fournit les options de chaque paramètre `event`.
 - Les 8 nouveaux événements sont ajoutés avec leurs intents (aucun pour `botReady` et consorts) et filtres (`guild` pour `channelInfo`, aucun pour les autres).
 - `connectionStatus` est supprimé, ainsi que `connectionStatus` dans `FilterKey`, `TriggerFilters.connectionStatuses`, le contexte d'événement et la description (`CONNECTION_STATUS_OPTIONS`).
@@ -110,7 +113,7 @@ Un Bot → Ready qui part à chaque activation de workflow peut surprendre (une 
 ## 7. Tests
 
 - **Catalogue** : 108 entrées, noms uniques ; chaque entrée a une catégorie de `CATEGORIES` ; les entrées d'une même catégorie ont des libellés uniques ; les comptes par `kind` sont figés : 76 `gateway` (72 actuels + `channelInfo`, `rateLimited`, `botReady`, `botResumed`), 25 `derived` (21 actuels + `botReconnecting`, `botDisconnected`, `botInvalidSession`, `botError`), 6 `interaction`, 1 `raw`, soit 108 ; tout type de `GatewayDispatchEvents` est couvert par au moins une entrée, hors une liste d'exceptions explicite et commentée.
-- **Description du node** : `category` existe ; il y a un paramètre `event` par catégorie, chacun conditionné par `category` ; aucune option d'événement n'apparaît dans deux paramètres ; tout événement du catalogue est sélectionnable ; les filtres et notices d'intents restent conditionnés par `/event`.
+- **Description du node** : un seul paramètre `event`, sans `category` ; il offre une fois chaque événement du catalogue, préfixé par sa catégorie et trié ; les filtres et notices d'intents restent conditionnés par `/event`.
 - **Étiquetage** : tout événement `derived` se termine par « (derived) » ; aucun événement `gateway` ne porte ce suffixe.
 - **Connexion** : chaque statut produit l'événement `bot*` attendu ; un abonné `botReady` reçoit un événement à l'abonnement quand la connexion est prête, et un seul ; `warning` n'émet rien.
 - Les tests actuels du trigger (503 → 630 avec la 4a) ne régressent pas, à l'exception de ceux qui lisent `connectionStatus` ou le nombre 101, qui sont réécrits.
@@ -125,7 +128,6 @@ Un Bot → Ready qui part à chaque activation de workflow peut surprendre (une 
 
 | Risque | Parade |
 |---|---|
-| n8n masque les paramètres cachés des workflows enregistrés : un workflow sans `category` perdrait son `event` | Pas de workflow diffusé à préserver (§2). `category` a une valeur par défaut ; le test de description vérifie qu'un `event` existe pour chaque catégorie. |
-| Le panneau n8n ne regroupe pas les événements par `category` | Renommer le paramètre `resource` (§5), à vérifier au premier lancement. |
+| Le panneau n8n ne liste que le premier paramètre `event` (constaté avec 20 paramètres : 8 événements visibles) | Un seul paramètre `event` (§5) ; un test vérifie qu'il n'y en a qu'un. |
 | Une liste Guild longue (≈ 34 entrées) | Membres et rôles pourraient devenir des catégories à part : changement local au catalogue (champ `category`), sans autre impact. |
 | `READY` émis à chaque activation (§4.3) | Décision signalée pour relecture avant le plan. |

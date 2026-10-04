@@ -1,8 +1,8 @@
 import { AuditLogEvent, ChannelType, GatewayDispatchEvents, GatewayIntentBits } from 'discord.js';
 import type { IDisplayOptions, INodeProperties, INodePropertyOptions } from 'n8n-workflow';
-import { CATEGORIES, type EventCategory } from '../../shared/events/categories';
+import { CATEGORIES } from '../../shared/events/categories';
 import {
-	eventsInCategory,
+	EVENT_CATALOG,
 	eventsRequiring,
 	eventsWithFilter,
 	type EventDefinition,
@@ -52,40 +52,23 @@ function actionLabel(categoryName: string, definition: EventDefinition): string 
 	return `On ${categoryName.toLowerCase()} ${label.toLowerCase()}`;
 }
 
-const CATEGORY_OPTIONS: INodePropertyOptions[] = CATEGORIES.map((category) => ({
-	name: category.name,
-	value: category.value,
-	description: category.description,
-}))
-	.sort((a, b) => a.name.localeCompare(b.name));
+const CATEGORY_NAMES = new Map<string, string>(
+	CATEGORIES.map((category) => [category.value, category.name]),
+);
 
-function eventOptions(category: EventCategory, categoryName: string): INodePropertyOptions[] {
-	return eventsInCategory(category)
-		.map((definition) => ({
-			name: definition.displayName,
-			value: definition.name,
-			action: actionLabel(categoryName, definition),
-			description: definition.description,
-		}))
-		.sort((a, b) => a.name.localeCompare(b.name));
-}
-
-/** One `event` parameter per category, like the operations of each resource in the action node. */
-const EVENT_PROPERTIES: INodeProperties[] = CATEGORIES.map((category) => {
-	const options = eventOptions(category.value, category.name);
-	// The default is the first event of the category, which the linter cannot read from a call.
-	// eslint-disable-next-line n8n-nodes-base/node-param-default-missing
+/**
+ * One list for every event: the nodes panel builds the triggers list from a single `event`
+ * parameter, so the categories are the "Category: Label" prefixes, sorted together.
+ */
+const EVENT_OPTIONS: INodePropertyOptions[] = EVENT_CATALOG.map((definition) => {
+	const categoryName = CATEGORY_NAMES.get(definition.category) ?? definition.category;
 	return {
-		displayName: 'Event',
-		name: 'event',
-		type: 'options',
-		noDataExpression: true,
-		required: true,
-		default: category.value === 'message' ? 'messageCreate' : String(options[0].value),
-		options,
-		displayOptions: { show: { category: [category.value] } },
+		name: `${categoryName}: ${definition.displayName}`,
+		value: definition.name,
+		action: actionLabel(categoryName, definition),
+		description: definition.description,
 	};
-});
+}).sort((a, b) => a.name.localeCompare(b.name));
 
 const GATEWAY_TYPE_OPTIONS: INodePropertyOptions[] = Object.values(GatewayDispatchEvents)
 	.sort()
@@ -377,15 +360,14 @@ export function interactionOutputs(
 
 export const triggerProperties: INodeProperties[] = [
 	{
-		displayName: 'Category',
-		name: 'category',
+		displayName: 'Event',
+		name: 'event',
 		type: 'options',
 		noDataExpression: true,
-		options: CATEGORY_OPTIONS,
-		default: 'message',
-		description: 'Kind of Discord event; the events of Discord gateway are grouped as in its documentation',
+		required: true,
+		default: 'messageCreate',
+		options: EVENT_OPTIONS,
 	},
-	...EVENT_PROPERTIES,
 	{
 		displayName: `This event needs the Server Members intent ${INTENT_NOTICE_SUFFIX}`,
 		name: 'membersIntentNotice',
