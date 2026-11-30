@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.0.1 — 2026-12-01
+
+- The credential is **Discord Bot Trigger API** (`discordBotTriggerApi`), the same type as
+  n8n-nodes-discord-trigger, instead of JOM Discord Bot API. Only its Bot Token is used.
+
 ## 1.0.0 — 2026-11-30
 
 Rebuilt on [n8n-nodes-discord-trigger](https://github.com/katerlol/n8n-discord-trigger) 0.8.0 (MIT):

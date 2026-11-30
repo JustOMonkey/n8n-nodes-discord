@@ -7,14 +7,13 @@ import type {
 } from 'n8n-workflow';
 
 /**
- * Bot token used by the Discord Trigger and Discord Interaction nodes of this package. Its name is
- * unique on purpose: n8n credential names are global, and `discordBotApi` belongs to n8n's own
- * Discord node and `discordBotTriggerApi` to n8n-nodes-discord-trigger.
+ * Bot token used by the Discord Trigger and Discord Interaction nodes. Same credential type as
+ * n8n-nodes-discord-trigger (`discordBotTriggerApi`, field `token`), so its credentials work here.
  */
-export class JomDiscordBotApi implements ICredentialType {
-	name = 'jomDiscordBotApi';
+export class DiscordBotTriggerApi implements ICredentialType {
+	name = 'discordBotTriggerApi';
 
-	displayName = 'JOM Discord Bot API';
+	displayName = 'Discord Bot Trigger API';
 
 	icon: Icon = { light: 'file:../icons/discord.svg', dark: 'file:../icons/discord.dark.svg' };
 

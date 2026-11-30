@@ -4,7 +4,7 @@
 import type { ILoadOptionsFunctions, INodePropertyOptions } from 'n8n-workflow';
 import { connectToBot, offLater } from './ipc';
 
-export const CREDENTIAL_NAME = 'jomDiscordBotApi';
+export const CREDENTIAL_NAME = 'discordBotTriggerApi';
 
 export interface ICredentials {
 	token: string;

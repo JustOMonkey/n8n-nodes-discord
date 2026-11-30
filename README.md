@@ -10,8 +10,9 @@ builder of this package. Versions 0.1.x (Discord Bot / Discord Bot Trigger nodes
 
 > **Self-hosted n8n only**, in regular mode (one n8n process). Install it from
 > **Settings → Community Nodes** with `@justonemonkey/n8n-nodes-discord`.
-> It can be installed next to n8n-nodes-discord-trigger: each package has its own credential and
-> its own IPC socket.
+> It uses the same credential type as n8n-nodes-discord-trigger (**Discord Bot Trigger API**), so
+> the credentials made for it work here. Both packages can be installed together: each runs its own
+> bot on its own IPC socket.
 
 ## Credentials
 
@@ -21,7 +22,8 @@ builder of this package. Versions 0.1.x (Discord Bot / Discord Bot Trigger nodes
    Message Content): the bot asks for them at login.
 3. Invite the bot with the `bot` scope and the permissions your workflows need (View Channels,
    Send Messages, Read Message History; Manage Messages / Manage Roles for the actions).
-4. In n8n, create a **JOM Discord Bot API** credential and paste the token.
+4. In n8n, create a **Discord Bot Trigger API** credential and paste the token (or reuse the one
+   made for n8n-nodes-discord-trigger: only its Bot Token is used).
 
 The bot logs in inside n8n the first time a node of this package uses the credential, and stays
 online while n8n runs.

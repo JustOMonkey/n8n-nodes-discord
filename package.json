@@ -1,6 +1,6 @@
 {
 	"name": "@justonemonkey/n8n-nodes-discord",
-	"version": "1.0.0",
+	"version": "1.0.1",
 	"description": "n8n community nodes for Discord: a message trigger, typing, and replies as classic or Components V2 messages. Based on n8n-nodes-discord-trigger.",
 	"license": "MIT",
 	"homepage": "https://github.com/JustOMonkey/n8n-nodes-discord",
@@ -40,7 +40,7 @@
 		"n8nNodesApiVersion": 1,
 		"strict": false,
 		"credentials": [
-			"dist/credentials/JomDiscordBotApi.credentials.js"
+			"dist/credentials/DiscordBotTriggerApi.credentials.js"
 		],
 		"nodes": [
 			"dist/nodes/DiscordTrigger/DiscordTrigger.node.js",
