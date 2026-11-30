@@ -13,6 +13,7 @@ import {
 	type ITriggerFunctions,
 	type ITriggerResponse,
 } from 'n8n-workflow';
+import { parseIdList } from '../../shared/api/resolvers';
 import { ensureBotStarted } from '../bot';
 import {
 	CREDENTIAL_NAME,
@@ -104,10 +105,24 @@ export class DiscordTrigger implements INodeType {
 		// One id per activation: a test run of an active workflow must not replace (then remove)
 		// the registration of the active trigger, though both share the node id.
 		const registrationId = `${this.getNode().id}:${randomUUID()}`;
-		const parameters: IDataObject = {};
-		for (const key of Object.keys(this.getNode().parameters)) {
-			parameters[key] = this.getNodeParameter(key, '') as IDataObject[string];
-		}
+		// Every filter the bot reads, with its default: a parameter left at its default may be missing
+		// from the node, and a missing type or list made the bot skip every message silently.
+		const read = (name: string, fallback: unknown): unknown => this.getNodeParameter(name, fallback);
+		const parameters: IDataObject = {
+			type: String(read('type', 'message') || 'message'),
+			guildIds: parseIdList(read('guildIds', [])),
+			channelIds: parseIdList(read('channelIds', [])),
+			roleIds: parseIdList(read('roleIds', [])),
+			messageIds: parseIdList(read('messageIds', '')),
+			pattern: String(read('pattern', 'start') || 'start'),
+			value: String(read('value', '') ?? ''),
+			caseSensitive: read('caseSensitive', false) === true,
+			messageReferenceRequired: read('messageReferenceRequired', false) === true,
+			additionalFields: (read('additionalFields', {}) ?? {}) as IDataObject,
+		};
+		this.logger.info(
+			`Discord Trigger listening: ${String(parameters.type)} (pattern ${String(parameters.pattern)}, ${(parameters.channelIds as string[]).length || 'all'} channel(s))`,
+		);
 
 		const emitJson = (json: IDataObject | IDataObject[]): void => {
 			this.emit([this.helpers.returnJsonArray(json)]);

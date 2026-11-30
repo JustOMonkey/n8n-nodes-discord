@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.0.2 — 2026-12-01
+
+- Discord Trigger: every filter is read with its default, so a trigger left on its default type
+  (Message) no longer ignores every message; the n8n log shows what each trigger listens to.
+
 ## 1.0.1 — 2026-12-01
 
 - The credential is **Discord Bot Trigger API** (`discordBotTriggerApi`), the same type as
