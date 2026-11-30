@@ -25,7 +25,8 @@ jobs:
           cache: 'npm'
 
       - name: Install dependencies
-        run: npm ci
+        # isolated-vm (an indirect dependency nothing here uses) does not compile on recent Node.
+        run: npm ci --ignore-scripts
 
       - name: Run lint
         run: npm run lint
