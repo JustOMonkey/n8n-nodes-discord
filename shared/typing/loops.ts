@@ -8,10 +8,8 @@ export type TypingSender = () => Promise<unknown>;
 
 interface Loop {
 	readonly interval: ReturnType<typeof setInterval>;
-	deadline: ReturnType<typeof setTimeout>;
-	deadlineAt: number;
-	/** Executions waiting to answer in this channel; the loop ends when the last one answers. */
-	holders: number;
+	/** One per execution waiting to answer in the channel, each with its own expiry. */
+	readonly holders: Map<string, ReturnType<typeof setTimeout>>;
 	inFlight: Promise<void>;
 	stopped: boolean;
 }
@@ -20,8 +18,9 @@ interface Loop {
  * "Keep typing" loops, one per bot and channel. Discord cannot hide the indicator on demand: a loop
  * stops renewing it, and a message the bot sends in the channel clears it at once.
  *
- * Each start adds a holder (one per execution that will answer), each release removes one, so two
- * messages handled at once in a channel keep the bot typing until both are answered.
+ * Every execution that starts typing holds the loop until it answers, stops typing or reaches its
+ * own maximum duration; the loop ends with its last holder. An execution that fails without
+ * answering therefore only keeps the bot typing until its own expiry.
  */
 export class TypingLoops {
 	private readonly loops = new Map<string, Loop>();
@@ -29,7 +28,6 @@ export class TypingLoops {
 	constructor(
 		private readonly intervalMs: number = TYPING_INTERVAL_MS,
 		private readonly onError: (error: unknown) => void = () => undefined,
-		private readonly now: () => number = Date.now,
 	) {}
 
 	get size(): number {
@@ -41,50 +39,51 @@ export class TypingLoops {
 	}
 
 	holders(key: string): number {
-		return this.loops.get(key)?.holders ?? 0;
-	}
-
-	/** Sends the indicator now (its error reaches the caller) and keeps it on until released or maxMs. */
-	async start(key: string, send: TypingSender, maxMs: number): Promise<void> {
-		await send();
-		const existing = this.loops.get(key);
-		if (existing !== undefined && !existing.stopped) {
-			existing.holders += 1;
-			const deadlineAt = this.now() + maxMs;
-			if (deadlineAt > existing.deadlineAt) {
-				clearTimeout(existing.deadline);
-				existing.deadline = this.deadlineTimer(key, existing, maxMs);
-				existing.deadlineAt = deadlineAt;
-			}
-			return;
-		}
-		const loop: Loop = {
-			interval: setInterval(() => {
-				this.tick(key, loop, send);
-			}, this.intervalMs),
-			deadline: setTimeout(() => undefined, 0),
-			deadlineAt: this.now() + maxMs,
-			holders: 1,
-			inFlight: Promise.resolve(),
-			stopped: false,
-		};
-		clearTimeout(loop.deadline);
-		loop.deadline = this.deadlineTimer(key, loop, maxMs);
-		loop.interval.unref?.();
-		this.loops.set(key, loop);
+		return this.loops.get(key)?.holders.size ?? 0;
 	}
 
 	/**
-	 * One execution answered (or gave up): the loop ends with the last holder. Waits for a renewal in
-	 * flight, so none lands after the caller's message. Returns whether a loop was running.
+	 * Sends the indicator now (its error reaches the caller) and keeps it on for this holder until
+	 * it is released or maxMs passes. Starting again for the same holder renews its expiry.
 	 */
-	async release(key: string): Promise<boolean> {
+	async start(key: string, holder: string, send: TypingSender, maxMs: number): Promise<void> {
+		await send();
+		let loop = this.loops.get(key);
+		if (loop === undefined || loop.stopped) {
+			const created: Loop = {
+				interval: setInterval(() => {
+					this.tick(key, created, send);
+				}, this.intervalMs),
+				holders: new Map(),
+				inFlight: Promise.resolve(),
+				stopped: false,
+			};
+			created.interval.unref?.();
+			this.loops.set(key, created);
+			loop = created;
+		}
+		const current = loop;
+		clearTimeout(current.holders.get(holder));
+		const expiry = setTimeout(() => {
+			void this.release(key, holder);
+		}, maxMs);
+		expiry.unref?.();
+		current.holders.set(holder, expiry);
+	}
+
+	/**
+	 * This holder answered (or gave up): the loop ends when no holder is left. Waits for a renewal in
+	 * flight, so none lands after the caller's message. Returns whether this holder was typing.
+	 */
+	async release(key: string, holder: string): Promise<boolean> {
 		const loop = this.loops.get(key);
-		if (loop === undefined) {
+		const expiry = loop?.holders.get(holder);
+		if (loop === undefined || expiry === undefined) {
 			return false;
 		}
-		loop.holders -= 1;
-		if (loop.holders <= 0) {
+		clearTimeout(expiry);
+		loop.holders.delete(holder);
+		if (loop.holders.size === 0) {
 			this.end(key, loop);
 		}
 		await loop.inFlight;
@@ -106,16 +105,6 @@ export class TypingLoops {
 		await Promise.all([...this.loops.keys()].map(async (key) => await this.stop(key)));
 	}
 
-	private deadlineTimer(key: string, loop: Loop, maxMs: number): ReturnType<typeof setTimeout> {
-		const timer = setTimeout(() => {
-			if (this.loops.get(key) === loop) {
-				void this.stop(key);
-			}
-		}, maxMs);
-		timer.unref?.();
-		return timer;
-	}
-
 	private tick(key: string, loop: Loop, send: TypingSender): void {
 		if (loop.stopped) {
 			return;
@@ -133,7 +122,10 @@ export class TypingLoops {
 	private end(key: string, loop: Loop): void {
 		loop.stopped = true;
 		clearInterval(loop.interval);
-		clearTimeout(loop.deadline);
+		for (const expiry of loop.holders.values()) {
+			clearTimeout(expiry);
+		}
+		loop.holders.clear();
 		if (this.loops.get(key) === loop) {
 			this.loops.delete(key);
 		}

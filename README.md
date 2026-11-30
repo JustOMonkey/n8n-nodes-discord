@@ -64,15 +64,16 @@ Discord Trigger → Interaction (Typing: Start) → your AI agent / HTTP calls �
 Discord shows "is typing…" for about 10 seconds per call and cannot hide it on demand, so Start
 Typing renews it every 8 seconds. It stops:
 
-- when the bot sends a message or a confirmation in that channel through this package, which also
-  hides the indicator at once;
-- at **Stop Typing** on that channel, for a branch that sends nothing (the indicator then fades
-  within 10 seconds);
+- when the same execution sends a message or a confirmation in that channel, which also hides the
+  indicator at once;
+- at **Stop Typing** on that channel in the same execution, for a branch that sends nothing (the
+  indicator then fades within 10 seconds);
 - after the **Maximum Duration** (120 s by default, 900 s at most), even if the workflow failed.
 
-When several messages of one channel are handled at once, the bot keeps typing until each of them
-has been answered. Typing passes the incoming item through, so the next nodes still see the trigger
-data.
+Typing is held per execution: when several messages of one channel are handled at once, the bot
+keeps typing until each execution has answered, and one that fails only keeps it typing until its
+own maximum duration. Typing passes the incoming item through, so the next nodes still see the
+trigger data.
 
 ### Building messages
 
@@ -85,6 +86,8 @@ data.
   `attachment://<file name>`.
 - Discord limits (40 components, 5 rows, 10 embeds, 6000 embed characters…) are checked before
   sending, with the faulty block named in the error.
+- Buttons and select menus you add are sent, but nothing in this package reacts to their clicks
+  yet: link buttons work, and **Confirmation** is the way to wait for an answer.
 
 ## How it works
 

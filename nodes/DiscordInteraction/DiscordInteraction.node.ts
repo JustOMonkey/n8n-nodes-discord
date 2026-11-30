@@ -2,6 +2,7 @@
  * Based on n8n-nodes-discord-trigger by katerlol (MIT), https://github.com/katerlol/n8n-discord-trigger.
  * Adds Typing (start / stop) and messages built as classic, Components V2 or JSON, sent or replied.
  */
+import { randomUUID } from 'node:crypto';
 import {
 	NodeConnectionTypes,
 	NodeOperationError,
@@ -155,6 +156,8 @@ export class DiscordInteraction implements INodeType {
 		const outputs: INodeExecutionData[][] = isConfirm ? [[], [], []] : [[]];
 		const context = builderContext(this);
 		const token = credentials.token;
+		// Typing is held per execution: its own reply or Stop Typing releases it, nobody else's.
+		const executionId = this.getExecutionId() || randomUUID();
 
 		for (let itemIndex = 0; itemIndex < items.length; itemIndex++) {
 			try {
@@ -171,10 +174,11 @@ export class DiscordInteraction implements INodeType {
 					const action = this.getNodeParameter('typingAction', itemIndex, 'start') as string;
 					const result =
 						action === 'stop'
-							? await requestBot<IDataObject>('request:typing:stop', { token, channelId })
+							? await requestBot<IDataObject>('request:typing:stop', { token, channelId, executionId })
 							: await requestBot<IDataObject>('request:typing:start', {
 									token,
 									channelId,
+									executionId,
 									maxMs:
 										Number(
 											this.getNodeParameter(
@@ -224,6 +228,7 @@ export class DiscordInteraction implements INodeType {
 						{
 							token,
 							channelId,
+							executionId,
 							...message,
 							timeoutMs,
 							yesLabel: fields.yesLabel,
@@ -239,6 +244,7 @@ export class DiscordInteraction implements INodeType {
 				const sent = await requestBot<IDataObject>('request:send', {
 					token,
 					channelId,
+					executionId,
 					...message,
 				});
 				outputs[0].push({

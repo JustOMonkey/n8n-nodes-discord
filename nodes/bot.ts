@@ -447,8 +447,6 @@ export default function startBot(): void {
                 console.log(`Discord bot (${client.user.id}) is ready and listening for messages`);
         });
 
-        client.login(token).catch(console.error);
-
         return client;
     }
 
@@ -612,6 +610,14 @@ export default function startBot(): void {
                     ipc.server.emit(socket, 'credentials', 'ready');
                 });
 
+                client.login(token).catch((err: unknown) => {
+                    console.error('Discord refused the bot login', err);
+                    settings.loginQueue[token] = false;
+                    delete settings.clientMap[token];
+                    void client.destroy();
+                    ipc.server.emit(socket, 'credentials', 'error');
+                });
+
                 client.on('error', (err) => {
                     console.error('Discord client error', err);
                     settings.loginQueue[token] = false;
@@ -630,7 +636,7 @@ export default function startBot(): void {
         ipc.server.on('request:send', (data: SendRequest, socket: any) => {
             answer(socket, data.requestId, async () => {
                 const client = readyClient(data.token);
-                await settings.typing.release(typingKey(data.token, data.channelId));
+                await settings.typing.release(typingKey(data.token, data.channelId), data.executionId ?? '');
                 return await client.rest.post(Routes.channelMessages(data.channelId), {
                     body: data.body,
                     ...filesOf(data.files),
@@ -647,6 +653,7 @@ export default function startBot(): void {
                 );
                 await settings.typing.start(
                     typingKey(data.token, data.channelId),
+                    data.executionId ?? '',
                     async () => await client.rest.post(Routes.channelTyping(data.channelId)),
                     maxMs,
                 );
@@ -656,7 +663,7 @@ export default function startBot(): void {
 
         ipc.server.on('request:typing:stop', (data: TypingRequest, socket: any) => {
             answer(socket, data.requestId, async () => {
-                const wasTyping = await settings.typing.release(typingKey(data.token, data.channelId));
+                const wasTyping = await settings.typing.release(typingKey(data.token, data.channelId), data.executionId ?? '');
                 return { channelId: data.channelId, wasTyping };
             });
         });
@@ -699,7 +706,7 @@ export default function startBot(): void {
         ipc.server.on('request:confirmation', (data: ConfirmRequest, socket: any) => {
             answer(socket, data.requestId, async () => {
                 const client = readyClient(data.token);
-                await settings.typing.release(typingKey(data.token, data.channelId));
+                await settings.typing.release(typingKey(data.token, data.channelId), data.executionId ?? '');
 
                 const buttons = {
                     type: 1,
@@ -761,6 +768,8 @@ interface OutgoingFile {
 interface SendRequest {
     token: string;
     requestId: string;
+    /** The n8n execution: it releases its own Start Typing in the channel. */
+    executionId?: string;
     channelId: string;
     body: Record<string, unknown>;
     files?: OutgoingFile[];
@@ -775,6 +784,7 @@ interface ConfirmRequest extends SendRequest {
 interface TypingRequest {
     token: string;
     requestId: string;
+    executionId?: string;
     channelId: string;
     maxMs?: number;
 }
