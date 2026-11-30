@@ -1,6 +1,6 @@
 {
 	"name": "@justonemonkey/n8n-nodes-discord",
-	"version": "0.1.0",
+	"version": "0.1.1",
 	"description": "n8n community nodes for Discord bots built on discord.js: every gateway event over one shared connection per bot token",
 	"license": "MIT",
 	"homepage": "https://github.com/JustOMonkey/n8n-nodes-discord",
