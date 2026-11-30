@@ -1,3 +1,4 @@
+import { Routes } from 'discord.js';
 import type { IExecuteFunctions, INode } from 'n8n-workflow';
 import { vi } from 'vitest';
 import type { OperationContext } from '../../nodes/DiscordBot/context';
@@ -9,6 +10,7 @@ import type { RestLike } from '../../shared/connection/client';
 import type { JsonObject } from '../../shared/events/json';
 import type { InteractionStateStore } from '../../shared/interactions/store';
 import { SendAndWaitState } from '../../shared/sendAndWait/state';
+import { stopTypingOnSend, TypingLoops } from '../../shared/typing/loops';
 import { FakeRest } from './fakeRest';
 
 export const TEST_NODE: INode = {
@@ -29,6 +31,8 @@ export interface FakeContextOptions {
 	helpers?: Record<string, unknown>;
 	interactions?: InteractionStateStore;
 	waits?: SendAndWaitState;
+	/** Keep Typing loops, keyed by channel id. */
+	typing?: TypingLoops;
 	functions?: Record<string, unknown>;
 	node?: Partial<INode>;
 }
@@ -43,6 +47,8 @@ export function fakeContext(
 	const waits =
 		options.waits ??
 		new SendAndWaitState(async () => ({ status: 200, contentType: 'application/json', body: {} }));
+	const typing = options.typing ?? new TypingLoops();
+	const stopTyping = async (channelId: string): Promise<boolean> => await typing.stop(channelId);
 	return {
 		node: { ...TEST_NODE, ...options.node },
 		functions: {
@@ -59,7 +65,7 @@ export function fakeContext(
 		}),
 		downloadFile: vi.fn(async (url: string) => ({ data: Buffer.from(url) })),
 		withRest: async <T>(fn: (shared: RestLike) => Promise<T>) =>
-			await fn(rest as unknown as RestLike),
+			await fn(stopTypingOnSend(rest as unknown as RestLike, stopTyping)),
 		withGateway: async <T>(fn: (connection: DiscordConnection) => Promise<T> | T) =>
 			await fn((options.connection ?? {}) as DiscordConnection),
 		connectionStatus: () => options.status ?? { state: 'none', subscribers: 0, leases: 0 },
@@ -69,6 +75,16 @@ export function fakeContext(
 			hold: vi.fn(async (key: string, until?: Date) => {
 				waits.hold(key, () => undefined, until);
 			}),
+		},
+		typing: {
+			start: async (channelId: string, maxMs: number) => {
+				await typing.start(
+					channelId,
+					async () => await rest.post(Routes.channelTyping(channelId)),
+					maxMs,
+				);
+			},
+			stop: stopTyping,
 		},
 	};
 }

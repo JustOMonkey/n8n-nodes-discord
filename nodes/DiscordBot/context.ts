@@ -1,3 +1,4 @@
+import { Routes } from 'discord.js';
 import type { IExecuteFunctions, INode } from 'n8n-workflow';
 import { DiscordInputError } from '../../shared/api/errors';
 import { downloadFile as fetchFile } from '../../shared/builders/files';
@@ -7,11 +8,16 @@ import type {
 	ConnectionSummary,
 	DiscordConnection,
 } from '../../shared/connection/DiscordConnection';
-import { parseCredentials, type ConnectionOptions } from '../../shared/connection/options';
+import {
+	connectionKey,
+	parseCredentials,
+	type ConnectionOptions,
+} from '../../shared/connection/options';
 import { DiscordConnectionRegistry } from '../../shared/connection/registry';
 import { toJson, type JsonObject } from '../../shared/events/json';
 import type { InteractionStateStore } from '../../shared/interactions/store';
 import type { SendAndWaitState } from '../../shared/sendAndWait/state';
+import { stopTypingOnSend } from '../../shared/typing/loops';
 
 export interface OperationContext extends BuilderReadContext {
 	readonly node: INode;
@@ -26,6 +32,11 @@ export interface OperationContext extends BuilderReadContext {
 	readonly sendAndWait: {
 		readonly state: SendAndWaitState;
 		hold(key: string, until?: Date): Promise<void>;
+	};
+	/** "Keep typing" loops of this bot, per channel; a message the bot sends there stops its loop. */
+	readonly typing: {
+		start(channelId: string, maxMs: number): Promise<void>;
+		stop(channelId: string): Promise<boolean>;
 	};
 }
 
@@ -46,6 +57,10 @@ export async function createOperationContext(
 		}
 		return options;
 	};
+	const typingKey = (channelId: string): string =>
+		`${connectionKey(requireOptions().token)}:${channelId}`;
+	const stopTyping = async (channelId: string): Promise<boolean> =>
+		await registry.typing.stop(typingKey(channelId));
 	return {
 		node: functions.getNode(),
 		functions,
@@ -58,13 +73,33 @@ export async function createOperationContext(
 			return { data, fileName: binary.fileName, mimeType: binary.mimeType };
 		},
 		downloadFile: async (url) => await fetchFile(functions.helpers, url),
-		withRest: async (fn) => await registry.withRest(requireOptions(), fn),
+		withRest: async (fn) =>
+			await registry.withRest(
+				requireOptions(),
+				async (rest) => await fn(stopTypingOnSend(rest, stopTyping)),
+			),
 		withGateway: async (fn) => await registry.withGateway(requireOptions(), fn),
 		connectionStatus: () => registry.statusOf(requireOptions()),
 		interactionStore: () => registry.interactionStore(requireOptions()),
 		sendAndWait: {
 			state: registry.waits,
 			hold: async (key, until) => await registry.holdGateway(requireOptions(), key, until),
+		},
+		typing: {
+			start: async (channelId, maxMs) => {
+				const options = requireOptions();
+				await registry.typing.start(
+					typingKey(channelId),
+					// Each renewal goes back through the registry: the loop never keeps a REST client.
+					async () =>
+						await registry.withRest(
+							options,
+							async (rest) => await rest.post(Routes.channelTyping(channelId)),
+						),
+					maxMs,
+				);
+			},
+			stop: stopTyping,
 		},
 	};
 }

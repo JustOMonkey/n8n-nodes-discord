@@ -132,7 +132,7 @@ The **Discord Bot** node appears in the nodes panel together with the trigger, u
 
 | Resource | Operations |
 |---|---|
-| Message | Send (channel, thread or DM), Reply, Forward, Edit, Delete, Delete Many, Get, Get Many, Search, Crosspost, Pin, Unpin, Get Pins, React, Remove Reaction, Get Reaction Users, Suppress Embeds, Remove Attachments, Start Thread, End Poll, Get Poll Voters, Send Typing, Send Voice Message, Send and Wait |
+| Message | Send (channel, thread or DM), Reply, Forward, Edit, Delete, Delete Many, Get, Get Many, Search, Crosspost, Pin, Unpin, Get Pins, React, Remove Reaction, Get Reaction Users, Suppress Embeds, Remove Attachments, Start Thread, End Poll, Get Poll Voters, Send Typing (once or Keep Typing), Stop Typing, Send Voice Message, Send and Wait |
 | Command | Create, Edit, Get, Get Many, Delete, Overwrite All (global or one server) |
 | Interaction | Reply, Defer Reply, Defer Update, Update Message, Autocomplete Choices, Show Modal, Edit / Get / Delete Reply, Send / Edit / Delete Follow-Up |
 | Bot | Set Presence, Get Bot User, Update Bot Profile, Get Application, Get Gateway Info, Get Connection Status |
@@ -195,6 +195,22 @@ output of the answer: **Timeout** first, then one output per answer. The answer 
 - Needs n8n 2.41 or later, in regular mode. The bot must be online to receive the click: the node
   keeps it connected while it waits, and after a restart of n8n a Discord Bot Trigger must be
   active on the same bot. Forms are kept in memory and expire with a restart.
+
+### Keep Typing
+
+Discord shows "is typing…" for about 10 seconds per call and has no way to hide it. With **Keep
+Typing** on, **Message → Send Typing** returns at once and renews the indicator every 8 seconds
+while the next nodes run (an AI agent, an HTTP call…). The renewal stops:
+
+- when the bot sends a message in that channel (Send, Reply, Forward, Voice Message, Send and
+  Wait), which also hides the indicator at once;
+- at **Message → Stop Typing** on that channel, for a branch that sends nothing (the indicator
+  then fades within 10 seconds);
+- after the **Maximum Duration** (120 s by default, 900 s at most), even if the workflow failed.
+
+Replies to slash commands and buttons don't go to the channel and don't stop it: use Stop Typing.
+The loop lives in the n8n process: in queue mode, Stop Typing must run on the same worker,
+otherwise the maximum duration ends it.
 
 Channels, servers and messages can be picked from a list, typed as IDs, or pasted as Discord links
 (right-click → Copy Message Link).

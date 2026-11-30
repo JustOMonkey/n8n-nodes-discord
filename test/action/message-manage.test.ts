@@ -1,6 +1,7 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { messageResource } from '../../nodes/DiscordBot/resources/message';
 import type { ItemOutput, OperationDefinition } from '../../nodes/DiscordBot/types';
+import { TypingLoops } from '../../shared/typing/loops';
 import { fakeContext } from '../helpers/fakeContext';
 import { FakeRest, type RecordedCall } from '../helpers/fakeRest';
 
@@ -62,6 +63,53 @@ describe('message management operations', () => {
 				{ name: 'Discussion', auto_archive_duration: 1440 },
 			],
 		]);
+	});
+
+	it('keeps typing until the bot sends a message in the channel', async () => {
+		vi.useFakeTimers();
+		try {
+			const fake = new FakeRest();
+			const typing = new TypingLoops();
+			const context = fakeContext(
+				{ channel: rl(C), keepTyping: true, maxTypingSeconds: 60 },
+				{ rest: fake, typing },
+			);
+			expect(await operation('sendTyping').execute(context, 0)).toEqual({
+				json: { success: true, channel_id: C, keep_typing: true, max_seconds: 60 },
+			});
+			await vi.advanceTimersByTimeAsync(16_000);
+			expect(fake.calls.filter((call) => call.route === `/channels/${C}/typing`)).toHaveLength(3);
+			await context.withRest(
+				async (rest) => await rest.post(`/channels/${C}/messages`, { body: { content: 'ok' } }),
+			);
+			expect(typing.isActive(C)).toBe(false);
+			await vi.advanceTimersByTimeAsync(30_000);
+			expect(shape(fake.calls).slice(-1)).toEqual([
+				['POST', `/channels/${C}/messages`, { content: 'ok' }],
+			]);
+		} finally {
+			vi.useRealTimers();
+		}
+	});
+
+	it('stops a Keep Typing loop on Stop Typing', async () => {
+		vi.useFakeTimers();
+		try {
+			const typing = new TypingLoops();
+			const context = fakeContext(
+				{ channel: rl(C), keepTyping: true, maxTypingSeconds: 60 },
+				{ typing },
+			);
+			await operation('sendTyping').execute(context, 0);
+			expect(await operation('stopTyping').execute(context, 0)).toEqual({
+				json: { success: true, channel_id: C, was_typing: true },
+			});
+			expect(await operation('stopTyping').execute(context, 0)).toEqual({
+				json: { success: true, channel_id: C, was_typing: false },
+			});
+		} finally {
+			vi.useRealTimers();
+		}
 	});
 
 	it('pages through pinned messages with their pin date', async () => {
@@ -197,6 +245,6 @@ describe('message management operations', () => {
 	it('lists every message operation once', () => {
 		const values = messageResource.operations.map((candidate) => candidate.value);
 		expect(new Set(values).size).toBe(values.length);
-		expect(values).toHaveLength(24);
+		expect(values).toHaveLength(25);
 	});
 });

@@ -8,6 +8,7 @@ import {
 } from './DiscordConnection';
 import type { InteractionStateStore } from '../interactions/store';
 import { SendAndWaitState } from '../sendAndWait/state';
+import { TypingLoops } from '../typing/loops';
 import type { RestLike } from './client';
 import { DiscordConnectionError } from './errors';
 import { connectionKey, optionsFingerprint, type ConnectionOptions } from './options';
@@ -37,9 +38,17 @@ export class DiscordConnectionRegistry {
 
 	readonly waits: SendAndWaitState;
 
+	/** "Keep typing" loops of the Send Typing operation, keyed by bot token and channel. */
+	readonly typing: TypingLoops;
+
 	constructor(private readonly deps: ConnectionDeps = {}) {
 		this.logger = deps.logger ?? LoggerProxy;
 		this.waits = deps.waits ?? new SendAndWaitState();
+		this.typing = new TypingLoops(undefined, (error) => {
+			this.logger.warn(
+				`Stopped keeping the Discord bot typing: ${error instanceof Error ? error.message : String(error)}`,
+			);
+		});
 	}
 
 	/**
@@ -111,6 +120,7 @@ export class DiscordConnectionRegistry {
 	}
 
 	async closeAll(): Promise<void> {
+		await this.typing.stopAll();
 		const all = [...this.connections.values()];
 		this.connections.clear();
 		await Promise.all(all.map(async (connection) => await connection.close()));

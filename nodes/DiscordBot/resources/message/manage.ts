@@ -5,6 +5,7 @@ import { collectPages } from '../../../../shared/api/paginate';
 import { emojiRouteParam, parseSnowflake } from '../../../../shared/api/resolvers';
 import { parseIdList } from '../../../../shared/events/filters';
 import { getString, isJsonObject, objects, type JsonObject } from '../../../../shared/events/json';
+import { DEFAULT_TYPING_MAX_MS, TYPING_MAX_LIMIT_MS } from '../../../../shared/typing/loops';
 import type { OperationContext } from '../../context';
 import { channelLocator, messageLocator, readChannelId, readMessageRef } from '../../locators';
 import type { ItemOutput, OperationDefinition } from '../../types';
@@ -385,13 +386,61 @@ export const sendTyping: OperationDefinition = {
 	value: 'sendTyping',
 	name: 'Send Typing',
 	action: 'Show the bot as typing',
-	description: 'Show "is typing…" in a channel for about 10 seconds',
+	description:
+		'Show "is typing…" in a channel for about 10 seconds, or keep it on until the bot sends a message there',
+	needsCredentials: true,
+	properties: [
+		channelLocator(),
+		{
+			displayName: 'Keep Typing',
+			name: 'keepTyping',
+			type: 'boolean',
+			default: false,
+			description:
+				'Whether to keep the bot typing while the next nodes run: it stops when the bot sends a message in the channel, at a Stop Typing operation, or after the maximum duration',
+		},
+		{
+			displayName: 'Maximum Duration (Seconds)',
+			name: 'maxTypingSeconds',
+			type: 'number',
+			default: 120,
+			typeOptions: { minValue: 10, maxValue: TYPING_MAX_LIMIT_MS / 1000 },
+			description:
+				'Stop typing after this long even if no message was sent, for example when the workflow failed',
+			displayOptions: { show: { keepTyping: [true] } },
+		},
+	],
+	execute: async (context, itemIndex) => {
+		const channelId = readChannelId(context, itemIndex);
+		if (context.getNodeParameter('keepTyping', itemIndex, false) !== true) {
+			await context.withRest(async (rest) => await rest.post(Routes.channelTyping(channelId)));
+			return success({ channel_id: channelId });
+		}
+		const fallback = DEFAULT_TYPING_MAX_MS / 1000;
+		const seconds = Math.min(
+			Math.max(
+				Number(context.getNodeParameter('maxTypingSeconds', itemIndex, fallback)) || fallback,
+				10,
+			),
+			TYPING_MAX_LIMIT_MS / 1000,
+		);
+		await context.typing.start(channelId, seconds * 1000);
+		return success({ channel_id: channelId, keep_typing: true, max_seconds: seconds });
+	},
+};
+
+export const stopTyping: OperationDefinition = {
+	value: 'stopTyping',
+	name: 'Stop Typing',
+	action: 'Stop showing the bot as typing',
+	description:
+		'Stop a Keep Typing started by Send Typing; Discord hides the indicator within 10 seconds',
 	needsCredentials: true,
 	properties: [channelLocator()],
 	execute: async (context, itemIndex) => {
 		const channelId = readChannelId(context, itemIndex);
-		await context.withRest(async (rest) => await rest.post(Routes.channelTyping(channelId)));
-		return success({ channel_id: channelId });
+		const wasTyping = await context.typing.stop(channelId);
+		return success({ channel_id: channelId, was_typing: wasTyping });
 	},
 };
 

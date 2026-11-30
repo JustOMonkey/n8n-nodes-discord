@@ -12,6 +12,7 @@ import {
 	sendTyping,
 	sendVoiceMessage,
 	startThread,
+	stopTyping,
 	suppressEmbeds,
 	unpin,
 } from './manage';
@@ -45,6 +46,7 @@ export const messageResource: ResourceDefinition = {
 		endPoll,
 		getPollVoters,
 		sendTyping,
+		stopTyping,
 		sendVoiceMessage,
 		sendAndWait,
 	],
