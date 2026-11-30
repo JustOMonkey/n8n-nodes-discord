@@ -2,6 +2,7 @@
  * Based on n8n-nodes-discord-trigger by katerlol (MIT), https://github.com/katerlol/n8n-discord-trigger.
  */
 import type { ILoadOptionsFunctions, INodePropertyOptions } from 'n8n-workflow';
+import { ensureBotStarted } from './bot';
 import { connectToBot, offLater } from './ipc';
 
 export const CREDENTIAL_NAME = 'discordBotTriggerApi';
@@ -28,6 +29,8 @@ export const connection = async (credentials: ICredentials): Promise<string> => 
 	if (!credentials?.token) {
 		throw new Error('The bot token is missing in the credential');
 	}
+	// The bot server of this n8n process, started on first use.
+	ensureBotStarted();
 	const bot = await connectToBot();
 	return await new Promise<string>((resolve, reject) => {
 		let settled = false;

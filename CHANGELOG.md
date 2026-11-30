@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.0.3 — 2026-12-01
+
+- The bot now starts whenever a node of the package needs it. It used to be skipped when n8n was
+  launched by a parent process (`process.send` set), and then no message ever reached the trigger.
+- The n8n log says when the trigger's bot is logged in; IPC server errors are logged.
+
 ## 1.0.2 — 2026-12-01
 
 - Discord Trigger: every filter is read with its default, so a trigger left on its default type

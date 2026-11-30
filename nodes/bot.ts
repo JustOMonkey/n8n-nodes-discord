@@ -25,12 +25,13 @@ import type { IDiscordNodeActionParameters } from './DiscordInteraction/DiscordI
 const BOT_STARTED = Symbol.for('justonemonkey.n8n-nodes-discord.botStarted');
 
 /**
- * Starts the bot server once per n8n process, from whichever node of this package n8n loads first.
- * It runs in the main process: an execution forked in a child process (process.send) only talks to
- * it over IPC.
+ * Starts the bot server once per n8n process, from whichever node of this package needs it first.
+ * n8n runs node code in its own process, so there is no condition on how n8n was launched (the
+ * original skipped the bot when `process.send` existed, which is true when n8n is started by a
+ * parent process, and then nothing ever answered).
  */
 export function ensureBotStarted(): void {
-    if (process.send || Reflect.get(globalThis, BOT_STARTED) === true) {
+    if (Reflect.get(globalThis, BOT_STARTED) === true) {
         return;
     }
     Reflect.set(globalThis, BOT_STARTED, true);
@@ -753,6 +754,9 @@ export default function startBot(): void {
         });
     });
 
+    ipc.server.on('error', (error: unknown) => {
+        console.error('Discord (JOM) ipc bot server error', error);
+    });
     ipc.server.start();
 }
 

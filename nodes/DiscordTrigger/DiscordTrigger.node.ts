@@ -102,6 +102,8 @@ export class DiscordTrigger implements INodeType {
 			);
 		}
 
+		this.logger.info('Discord Trigger: the bot is logged in');
+
 		// One id per activation: a test run of an active workflow must not replace (then remove)
 		// the registration of the active trigger, though both share the node id.
 		const registrationId = `${this.getNode().id}:${randomUUID()}`;
