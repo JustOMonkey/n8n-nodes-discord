@@ -89,3 +89,16 @@ export function parseSnowflake(input: string, what: string): string {
 export function snowflakeDate(id: string): Date {
 	return new Date(SnowflakeUtil.timestampFrom(id));
 }
+
+/** IDs from a comma, space or newline separated string, or from an array. */
+export function parseIdList(value: unknown): string[] {
+	if (typeof value === 'string') {
+		return value.split(/[\s,]+/).filter((entry) => entry !== '');
+	}
+	if (Array.isArray(value)) {
+		return value
+			.filter((entry) => typeof entry === 'string' || typeof entry === 'number')
+			.map((entry) => String(entry));
+	}
+	return [];
+}

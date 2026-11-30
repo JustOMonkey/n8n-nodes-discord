@@ -1,14 +1,15 @@
 {
 	"name": "@justonemonkey/n8n-nodes-discord",
-	"version": "0.1.1",
-	"description": "n8n community nodes for Discord bots built on discord.js: every gateway event over one shared connection per bot token",
+	"version": "1.0.0",
+	"description": "n8n community nodes for Discord: a message trigger, typing, and replies as classic or Components V2 messages. Based on n8n-nodes-discord-trigger.",
 	"license": "MIT",
 	"homepage": "https://github.com/JustOMonkey/n8n-nodes-discord",
 	"keywords": [
 		"n8n-community-node-package",
 		"discord",
 		"discord.js",
-		"discord-bot"
+		"discord-bot",
+		"discord-trigger"
 	],
 	"author": {
 		"name": "JUSTONEMONKEY",
@@ -39,19 +40,21 @@
 		"n8nNodesApiVersion": 1,
 		"strict": false,
 		"credentials": [
-			"dist/credentials/DiscordBotApi.credentials.js"
+			"dist/credentials/JomDiscordBotApi.credentials.js"
 		],
 		"nodes": [
-			"dist/nodes/DiscordBot/DiscordBot.node.js",
-			"dist/nodes/DiscordBotTrigger/DiscordBotTrigger.node.js"
+			"dist/nodes/DiscordTrigger/DiscordTrigger.node.js",
+			"dist/nodes/DiscordInteraction/DiscordInteraction.node.js"
 		]
 	},
 	"dependencies": {
-		"discord.js": "14.27.0"
+		"discord.js": "14.27.0",
+		"node-ipc": "12.0.0"
 	},
 	"devDependencies": {
 		"@n8n/node-cli": "0.50.3",
 		"@types/node": "22.20.4",
+		"@types/node-ipc": "^9.2.3",
 		"eslint": "9.39.4",
 		"prettier": "3.8.3",
 		"release-it": "20.2.0",

@@ -1,5 +1,19 @@
 # Changelog
 
+## 1.0.0 — 2026-11-30
+
+Rebuilt on [n8n-nodes-discord-trigger](https://github.com/katerlol/n8n-discord-trigger) 0.8.0 (MIT):
+the Discord Bot and Discord Bot Trigger nodes of 0.1.x are replaced.
+
+- Discord Trigger (messages, direct messages, reactions, roles, members) and Discord Interaction
+  nodes, with a new **JOM Discord Bot API** credential (bot token only). The 0.1.x credential used
+  the name of n8n's own Discord credential (`discordBotApi`).
+- Interaction → Typing: Start Typing (kept on until the bot answers in the channel, Stop Typing or
+  a maximum duration) and Stop Typing.
+- Interaction → Message and Confirmation: classic, Components V2 or JSON messages, sent or as a
+  reply.
+- Own IPC socket, so the package runs next to n8n-nodes-discord-trigger; one answer per request.
+
 ## 0.1.1 — 2026-11-30
 
 - First release published from GitHub Actions with npm provenance.

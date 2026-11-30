@@ -1,5 +1,4 @@
-import { DiscordInputError } from '../../api/errors';
-import { describeError } from '../../connection/errors';
+import { DiscordInputError, describeError } from '../../api/errors';
 
 const MAX_DETAIL_LENGTH = 300;
 

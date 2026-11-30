@@ -1,7 +1,9 @@
 import { DiscordAPIError, HTTPError } from 'discord.js';
-import { NodeApiError, NodeOperationError, type INode } from 'n8n-workflow';
-import { DiscordConnectionError, describeError } from '../connection/errors';
-import { isJsonObject, toErrorBody } from '../events/json';
+import { isJsonObject } from '../events/json';
+
+export function describeError(error: unknown): string {
+	return error instanceof Error ? error.message : String(error);
+}
 
 /** Invalid input from the workflow (bad ID, emoji, message definition…), shown as is. */
 export class DiscordInputError extends Error {
@@ -53,11 +55,13 @@ export function flattenFormErrors(errors: unknown, path = ''): string[] {
 	return lines;
 }
 
-export function toNodeError(
-	node: INode,
-	error: unknown,
-	itemIndex: number,
-): NodeApiError | NodeOperationError {
+export interface DescribedError {
+	message: string;
+	description?: string;
+}
+
+/** A Discord REST error as a message and a hint, to travel from the bot process to the node. */
+export function describeDiscordError(error: unknown): DescribedError {
 	if (error instanceof DiscordAPIError) {
 		const code = Number(error.code);
 		const fieldErrors =
@@ -67,25 +71,16 @@ export function toNodeError(
 		const description = [HINTS[code], ...fieldErrors]
 			.filter((line) => line !== undefined)
 			.join('\n');
-		return new NodeApiError(node, toErrorBody(error.rawError), {
+		return {
 			message: `Discord API error ${error.code}: ${error.message}`,
-			description,
-			httpCode: String(error.status),
-			itemIndex,
-		});
+			...(description === '' ? {} : { description }),
+		};
 	}
 	if (error instanceof HTTPError) {
-		return new NodeApiError(node, toErrorBody({ status: error.status, message: error.message }), {
-			message: `Discord HTTP error ${error.status}: ${error.message}`,
-			httpCode: String(error.status),
-			itemIndex,
-		});
+		return { message: `Discord HTTP error ${error.status}: ${error.message}` };
 	}
 	if (error instanceof DiscordInputError) {
-		return new NodeOperationError(node, error.message, { description: error.hint, itemIndex });
+		return { message: error.message, ...(error.hint ? { description: error.hint } : {}) };
 	}
-	if (error instanceof DiscordConnectionError) {
-		return new NodeOperationError(node, error.message, { description: error.hint, itemIndex });
-	}
-	return new NodeOperationError(node, describeError(error), { itemIndex });
+	return { message: describeError(error) };
 }

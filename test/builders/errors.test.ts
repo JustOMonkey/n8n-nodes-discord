@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { buildBlocks } from '../../shared/builders/message/blocks';
 import { buildEmbed } from '../../shared/builders/message/embeds';
-import { buildModal } from '../../shared/builders/modal/build';
 
 describe('builder errors say what to fix (final review)', () => {
 	it('asks for the thumbnail URL of a section', () => {
@@ -25,21 +24,5 @@ describe('builder errors say what to fix (final review)', () => {
 		).toThrow(
 			'Block 1 (Media Gallery): url: Invalid protocol for media URL. Must be http:, https:, or attachment: (expected to match a URL)',
 		);
-		expect(() =>
-			buildModal({
-				title: 'T',
-				customId: 'm',
-				fields: [
-					{
-						kind: 'radioGroup',
-						label: 'Pick',
-						customId: 'p',
-						required: true,
-						choices: [{ label: 'A', value: 'a' }],
-						channelTypes: [],
-					},
-				],
-			}),
-		).toThrow('Field 1 (Radio Group): options: Invalid Array length (expected.length >= 2)');
 	});
 });

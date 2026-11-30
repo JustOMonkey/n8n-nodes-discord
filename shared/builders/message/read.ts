@@ -1,4 +1,4 @@
-import { parseIdList } from '../../events/filters';
+import { parseIdList } from '../../api/resolvers';
 import { isJsonObject, objects, type JsonObject } from '../../events/json';
 import { flag, integer, record, records, text, type BuilderReadContext } from '../params';
 import { MessageBuildError } from './errors';
