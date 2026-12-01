@@ -1,6 +1,6 @@
 {
   "name": "@justonemonkey/n8n-nodes-discord",
-  "version": "1.0.4",
+  "version": "1.1.0",
   "description": "A node that triggers a workflow whenever a message from discord is sent.",
   "keywords": [
     "n8n",
@@ -47,7 +47,9 @@
     ],
     "nodes": [
       "dist/nodes/DiscordTrigger/DiscordTrigger.node.js",
-      "dist/nodes/DiscordInteraction/DiscordInteraction.node.js"
+      "dist/nodes/DiscordInteraction/DiscordInteraction.node.js",
+      "dist/nodes/DiscordStartTyping/DiscordStartTyping.node.js",
+      "dist/nodes/DiscordStopTyping/DiscordStopTyping.node.js"
     ]
   },
   "devDependencies": {

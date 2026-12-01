@@ -1,6 +1,130 @@
 import { INodeProperties } from 'n8n-workflow';
 
-export const options: INodeProperties[] = [
+const componentsV2Show = { type: ['message'], messageFormat: ['componentsV2'] };
+
+const componentsV2Options: INodeProperties[] = [
+    {
+        displayName: 'Put Blocks in a Container',
+        name: 'useContainer',
+        type: 'boolean',
+        displayOptions: { show: componentsV2Show },
+        default: true,
+        description: 'Whether to wrap the blocks in a container (the framed box with an accent color). Otherwise they are sent one after another.',
+    },
+    {
+        displayName: 'Accent Color',
+        name: 'accentColor',
+        type: 'color',
+        displayOptions: { show: { ...componentsV2Show, useContainer: [true] } },
+        default: '',
+        description: 'Color of the bar on the left of the container. Leave empty for none.',
+    },
+    {
+        displayName: 'Spoiler Container',
+        name: 'containerSpoiler',
+        type: 'boolean',
+        displayOptions: { show: { ...componentsV2Show, useContainer: [true] } },
+        default: false,
+        description: 'Whether to hide the container behind a spoiler',
+    },
+    {
+        displayName: 'Blocks',
+        name: 'blocks',
+        placeholder: 'Add Block',
+        type: 'fixedCollection',
+        typeOptions: {
+            multipleValues: true,
+            sortable: true,
+        },
+        displayOptions: { show: componentsV2Show },
+        default: {},
+        description: 'The content of the message, in order',
+        options: [
+            {
+                name: 'block',
+                displayName: 'Block',
+                values: [
+                    {
+                        displayName: 'Type',
+                        name: 'type',
+                        type: 'options',
+                        options: [
+                            { name: 'Text', value: 'text', description: 'Markdown text' },
+                            { name: 'Separator', value: 'separator', description: 'Space, with or without a line' },
+                            { name: 'Image Gallery', value: 'gallery', description: '1 to 10 images' },
+                            { name: 'Section with Thumbnail', value: 'section', description: 'Text with a small image on its right' },
+                            { name: 'Raw Component (JSON)', value: 'json', description: 'Any Components V2 component, as Discord API JSON' },
+                        ],
+                        default: 'text',
+                    },
+                    {
+                        displayName: 'Text',
+                        name: 'text',
+                        type: 'string',
+                        typeOptions: { rows: 4 },
+                        displayOptions: { show: { type: ['text', 'section'] } },
+                        default: '',
+                        description: 'Markdown is supported (# titles, **bold**, lists, links, mentions)',
+                    },
+                    {
+                        displayName: 'Thumbnail URL or Base64',
+                        name: 'thumbnailUrl',
+                        type: 'string',
+                        displayOptions: { show: { type: ['section'] } },
+                        default: '',
+                        description: 'URL/base64 of the image (png, jpg, gif, webp)',
+                    },
+                    {
+                        displayName: 'Image URLs or Base64',
+                        name: 'urls',
+                        type: 'string',
+                        typeOptions: { rows: 3 },
+                        displayOptions: { show: { type: ['gallery'] } },
+                        default: '',
+                        description: 'One image per line (or comma separated), up to 10',
+                    },
+                    {
+                        displayName: 'Spoiler',
+                        name: 'spoiler',
+                        type: 'boolean',
+                        displayOptions: { show: { type: ['gallery', 'section'] } },
+                        default: false,
+                        description: 'Whether to hide the images behind a spoiler',
+                    },
+                    {
+                        displayName: 'Divider Line',
+                        name: 'divider',
+                        type: 'boolean',
+                        displayOptions: { show: { type: ['separator'] } },
+                        default: true,
+                        description: 'Whether to draw a line, or only leave space',
+                    },
+                    {
+                        displayName: 'Spacing',
+                        name: 'spacing',
+                        type: 'options',
+                        displayOptions: { show: { type: ['separator'] } },
+                        options: [
+                            { name: 'Small', value: 'small' },
+                            { name: 'Large', value: 'large' },
+                        ],
+                        default: 'small',
+                    },
+                    {
+                        displayName: 'JSON',
+                        name: 'json',
+                        type: 'json',
+                        displayOptions: { show: { type: ['json'] } },
+                        default: '{\n  "type": 10,\n  "content": "Hello"\n}',
+                        description: 'One component object, or an array of them, as the Discord API expects them',
+                    },
+                ],
+            },
+        ],
+    },
+];
+
+const baseOptions: INodeProperties[] = [
     {
         displayName: 'Type',
         name: 'type',
@@ -88,6 +212,55 @@ export const options: INodeProperties[] = [
         },
         default: '',
         description: 'Let you specify the text channels where you want to send the message. Your credentials must be set and the bot running, you also need at least one text channel available. If you do not meet these requirements, make the changes then close and reopen the modal (the channels list is loaded when the modal opens). Choose from the list, or specify an ID using an <a href="https://docs.n8n.io/code/expressions/">expression</a>.',
+    },
+    {
+        displayName: 'Message Format',
+        name: 'messageFormat',
+        type: 'options',
+        displayOptions: {
+            show: {
+                type: ['message'],
+            },
+        },
+        options: [
+            {
+                name: 'Classic',
+                value: 'classic',
+                description: 'Text content, an optional embed and files',
+            },
+            {
+                name: 'Components V2',
+                value: 'componentsV2',
+                description: 'A container of text, separators, images and sections (Discord Components V2)',
+            },
+        ],
+        default: 'classic',
+    },
+    ...componentsV2Options,
+    {
+        displayName: 'Reply to Message ID',
+        name: 'replyToMessageId',
+        type: 'string',
+        displayOptions: {
+            show: {
+                type: ['message'],
+            },
+        },
+        default: '',
+        placeholder: '={{ $json.id }}',
+        description: 'Sends the message as a reply to this message of the channel. Leave empty to send a plain message.',
+    },
+    {
+        displayName: 'Stop Typing',
+        name: 'stopTyping',
+        type: 'boolean',
+        displayOptions: {
+            show: {
+                type: ['message', 'confirm'],
+            },
+        },
+        default: true,
+        description: 'Whether to stop the typing indicator started by Discord Start Typing in this channel when the message is sent',
     },
     {
         displayName: 'How Many?',
@@ -469,3 +642,19 @@ export const options: INodeProperties[] = [
     ],									
   }
 ];
+
+// Content, embed and files belong to the classic format: Discord refuses them in a Components V2 message.
+const classicOnly = (option: INodeProperties): boolean =>
+    ['content', 'embed', 'files'].includes(option.name) || option.displayOptions?.show?.embed !== undefined;
+
+export const options: INodeProperties[] = baseOptions.map((option) =>
+    classicOnly(option)
+        ? {
+              ...option,
+              displayOptions: {
+                  ...option.displayOptions,
+                  hide: { ...option.displayOptions?.hide, messageFormat: ['componentsV2'] },
+              },
+          }
+        : option,
+);

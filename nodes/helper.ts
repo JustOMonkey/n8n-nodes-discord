@@ -227,6 +227,39 @@ export const ipcRequest = (type: string, parameters: any): Promise<any> => {
 };
 
 
+let requestCounter = 0;
+
+/**
+ * Sends a request to the bot and waits for its own answer: the bot echoes the requestId, so
+ * concurrent requests of the same type never take each other's answer. Rejects with the bot's
+ * error, or after timeoutMs.
+ */
+export const botRequest = <T = any>(type: string, payload: Record<string, unknown>, timeoutMs = 30_000): Promise<T> => {
+    const requestId = `${process.pid}-${Date.now()}-${++requestCounter}`;
+    return new Promise((resolve, reject) => {
+        ipc.config.retry = 1500;
+        ipc.connectTo('bot', () => {
+            const event = `callback:${type}`;
+            const timer = setTimeout(() => {
+                ipc.of.bot.off(event, onAnswer);
+                reject(new Error(`The Discord bot did not answer "${type}" in time`));
+            }, timeoutMs);
+
+            function onAnswer(answer: { requestId?: string; ok?: boolean; data?: T; error?: string }) {
+                if (!answer || answer.requestId !== requestId) return;
+                clearTimeout(timer);
+                ipc.of.bot.off(event, onAnswer);
+                if (answer.ok) resolve(answer.data as T);
+                else reject(new Error(answer.error || `The Discord bot could not run "${type}"`));
+            }
+
+            ipc.of.bot.on(event, onAnswer);
+            ipc.of.bot.emit(type, { ...payload, requestId });
+        });
+    });
+};
+
+
 function removeTrailingSlash(url: String) {
     if (url.endsWith('/')) {
         return url.slice(0, -1);

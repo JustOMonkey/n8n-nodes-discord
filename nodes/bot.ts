@@ -9,6 +9,7 @@ import {
     ButtonBuilder,
     ButtonStyle,
     Partials,
+    Routes,
 } from 'discord.js';
 
 import ipc from 'node-ipc';
@@ -17,6 +18,8 @@ import {
 } from './helper';
 import settings from './settings';
 import { IDiscordInteractionMessageParameters, IDiscordNodeActionParameters } from './DiscordInteraction/DiscordInteraction.node';
+import { typingKey, typingLoops, typingMaxMs } from './typing';
+import { buildComponentsV2 } from './componentsV2';
 
 export default function () {
     ipc.config.id = 'bot';
@@ -585,34 +588,72 @@ export default function () {
             }
         });
 
-        ipc.server.on('send:message', async (data: {token: string,  nodeParameters: IDiscordInteractionMessageParameters }, socket: any) => {
-            try {
-
-                console.log(`send message for ${data.token}`);
-
-                const client = settings.clientMap[data.token];
-                
+        // Sends a classic or Components V2 message, as a reply when a message ID is given. The typing
+        // loop of the channel is stopped first, unless the node keeps it: the message ends the indicator.
+        ipc.server.on('send:message', (data: {token: string, requestId?: string, nodeParameters: IDiscordInteractionMessageParameters }, socket: any) => {
+            answer(socket, 'send:message', data.requestId, async () => {
+                const client = readyClient(data.token);
                 const nodeParameters = data.nodeParameters;
-                if (!client || !settings.readyClients[data.token]) return;
-                console.log("client ready", client.user?.tag );
-                
+                const channelId = `${nodeParameters.channelId ?? ''}`.trim();
+                if (!channelId) throw new Error('No channel given');
+
+                if (nodeParameters.stopTyping !== false)
+                    await typingLoops.stop(typingKey(data.token, channelId));
+
+                const replyTo = `${nodeParameters.replyToMessageId ?? ''}`.trim();
+
+                if (nodeParameters.messageFormat === 'componentsV2') {
+                    const message = buildComponentsV2(nodeParameters);
+                    const sent = (await client.rest.post(Routes.channelMessages(channelId), {
+                        body: {
+                            flags: message.flags,
+                            components: message.components,
+                            allowed_mentions: { parse: ['roles', 'users', 'everyone'] },
+                            ...(replyTo ? { message_reference: { message_id: replyTo, fail_if_not_exists: false } } : {}),
+                            ...(message.files.length
+                                ? { attachments: message.files.map((file, id) => ({ id, filename: file.name })) }
+                                : {}),
+                        },
+                        ...(message.files.length ? { files: message.files } : {}),
+                    })) as { id: string };
+                    return { channelId, messageId: sent.id };
+                }
 
                 // fetch channel
-                const channel = <TextChannel>client.channels.cache.get(nodeParameters.channelId);
-                if (!channel || !channel.isTextBased()) return;
+                const channel = client.channels.cache.get(channelId) ?? (await client.channels.fetch(channelId));
+                if (!channel || !channel.isTextBased() || !('send' in channel)) throw new Error('The channel was not found, or is not a text channel');
 
                 const preparedMessage = prepareMessage(nodeParameters);
+                if (replyTo) preparedMessage.reply = { messageReference: replyTo, failIfNotExists: false };
 
-                // finally send the message and report back to the listener
-                const message = await channel.send(preparedMessage);
-                ipc.server.emit(socket, 'callback:send:message', {
-                    channelId: channel.id,
-                    messageId: message.id
-                });
-            } catch (e) {
-                console.log(`${e}`);
-                ipc.server.emit(socket, 'callback:send:message', false);
-            }
+                const message = await (channel as TextChannel).send(preparedMessage);
+                return { channelId: channel.id, messageId: message.id };
+            });
+        });
+
+        // Keeps "is typing…" on in a channel until Stop Typing, a message sent by a node, or the maximum duration.
+        ipc.server.on('typing:start', (data: { token: string; requestId?: string; channelId: string; maxSeconds?: number }, socket: any) => {
+            answer(socket, 'typing:start', data.requestId, async () => {
+                const client = readyClient(data.token);
+                const channelId = `${data.channelId ?? ''}`.trim();
+                if (!channelId) throw new Error('No channel given');
+                const maxMs = typingMaxMs(data.maxSeconds);
+                await typingLoops.start(
+                    typingKey(data.token, channelId),
+                    async () => await client.rest.post(Routes.channelTyping(channelId)),
+                    maxMs,
+                );
+                return { channelId, typing: true, maxSeconds: maxMs / 1000 };
+            });
+        });
+
+        ipc.server.on('typing:stop', (data: { token: string; requestId?: string; channelId: string }, socket: any) => {
+            answer(socket, 'typing:stop', data.requestId, async () => {
+                const channelId = `${data.channelId ?? ''}`.trim();
+                if (!channelId) throw new Error('No channel given');
+                const wasTyping = await typingLoops.stop(typingKey(data.token, channelId));
+                return { channelId, typing: false, wasTyping };
+            });
         });
 
 
@@ -678,6 +719,9 @@ export default function () {
                 const client = settings.clientMap[data.token];
                 const nodeParameters = data.nodeParameters;
                 if (!client || !settings.readyClients[data.token]) return;
+
+                if (nodeParameters.stopTyping !== false)
+                    await typingLoops.stop(typingKey(data.token, `${nodeParameters.channelId}`));
  
                 // fetch channel
                 const channel = <TextChannel>client.channels.cache.get(nodeParameters.channelId);
@@ -751,6 +795,23 @@ export default function () {
     });
 
     ipc.server.start();
+}
+
+/** Runs a request and answers it with its own requestId: { ok, data } or { ok: false, error }. */
+function answer(socket: any, type: string, requestId: string | undefined, run: () => Promise<unknown>): void {
+    run().then(
+        (data) => ipc.server.emit(socket, `callback:${type}`, { requestId, ok: true, data }),
+        (error: any) => {
+            console.log(`${type} failed: ${error}`);
+            ipc.server.emit(socket, `callback:${type}`, { requestId, ok: false, error: `${error?.message ?? error}` });
+        },
+    );
+}
+
+function readyClient(token: string): Client {
+    const client = settings.clientMap[token];
+    if (!client || !settings.readyClients[token]) throw new Error('The Discord bot is not logged in yet');
+    return client;
 }
 
 function prepareMessage(nodeParameters: any): any {
@@ -833,7 +894,7 @@ function prepareMessage(nodeParameters: any): any {
 
     // add all the mentions at the end of the message
     let mentions = '';
-    nodeParameters.mentionRoles.forEach((role: string) => {
+    (nodeParameters.mentionRoles ?? []).forEach((role: string) => {
         mentions += ` <@&${role}>`;
     });
 

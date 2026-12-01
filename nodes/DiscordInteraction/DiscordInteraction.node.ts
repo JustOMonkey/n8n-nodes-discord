@@ -17,11 +17,16 @@ import {
     getChannels as getChannelsHelper,
     getRoles as getRolesHelper,
     getGuilds as getGuildsHelper,
+    botRequest,
 } from '../helper';
+import type { V2Parameters } from '../componentsV2';
 
 
-export interface IDiscordInteractionMessageParameters {
+export interface IDiscordInteractionMessageParameters extends V2Parameters {
     token: string;
+    messageFormat?: 'classic' | 'componentsV2';
+    replyToMessageId?: string;
+    stopTyping?: boolean;
     executionId: string;
     triggerPlaceholder: boolean;
     triggerChannel: boolean;
@@ -210,7 +215,19 @@ export class DiscordInteraction implements INodeType {
                 });
                 nodeParameters.executionId = executionId;
 
-                if (nodeParameters.channelId || nodeParameters.executionId) {
+                if (nodeParameters.type === 'message') {
+                    // Waits for the bot: the output holds the sent message, and a failure stops here.
+                    try {
+                        const sent = await botRequest<{ channelId: string; messageId: string }>('send:message', {
+                            token: credentials.token,
+                            nodeParameters,
+                        });
+                        returnData.push({ json: { ...sent }, pairedItem: { item: itemIndex } });
+                    } catch (error) {
+                        if (!this.continueOnFail()) throw new NodeOperationError(this.getNode(), error as Error, { itemIndex });
+                        returnData.push({ json: { error: (error as Error).message }, pairedItem: { item: itemIndex } });
+                    }
+                } else if (nodeParameters.channelId || nodeParameters.executionId) {
                     // return the interaction result if there is one
                     const res: any = new Promise((resolve) => {
                         ipc.config.retry = 1500;
