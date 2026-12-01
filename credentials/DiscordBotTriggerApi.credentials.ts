@@ -1,34 +1,40 @@
-import type {
-	IAuthenticateGeneric,
-	ICredentialTestRequest,
-	ICredentialType,
-	Icon,
-	INodeProperties,
-} from 'n8n-workflow';
+import { IAuthenticateGeneric, ICredentialTestRequest, ICredentialType, INodeProperties } from 'n8n-workflow';
 
-/**
- * Bot token used by the Discord Trigger and Discord Interaction nodes. Same credential type as
- * n8n-nodes-discord-trigger (`discordBotTriggerApi`, field `token`), so its credentials work here.
- */
 export class DiscordBotTriggerApi implements ICredentialType {
 	name = 'discordBotTriggerApi';
-
 	displayName = 'Discord Bot Trigger API';
-
-	icon: Icon = { light: 'file:../icons/discord.svg', dark: 'file:../icons/discord.dark.svg' };
-
-	documentationUrl = 'https://github.com/JustOMonkey/n8n-nodes-discord#credentials';
-
+	documentationUrl = 'https://github.com/katerlol/n8n-discord-trigger';
 	properties: INodeProperties[] = [
+		{
+			displayName: 'Client ID',
+			name: 'clientId',
+			description: 'The OAuth2 client ID of the Discord App',
+			type: 'string',
+			default: '',
+		},
 		{
 			displayName: 'Bot Token',
 			name: 'token',
+			description: 'The bot token of the Discord App',
 			type: 'string',
 			typeOptions: { password: true },
 			default: '',
-			required: true,
-			description:
-				'Discord Developer Portal → your application → Bot → Reset Token. Turn on the Message Content intent there too.',
+		},
+		{
+			displayName: 'n8n API key',
+			name: 'apiKey',
+			description: 'The API key of the n8n server',
+			type: 'string',
+			typeOptions: { password: true },
+			default: '',
+		},
+		{
+			displayName: 'Base URL',
+			name: 'baseUrl',
+			description: 'The API URL of the n8n instance',
+			type: 'string',
+			default: '',
+			placeholder: 'https://n8n.example.com/api/v1',
 		},
 	];
 
@@ -40,11 +46,11 @@ export class DiscordBotTriggerApi implements ICredentialType {
 			},
 		},
 	};
-
+	
 	test: ICredentialTestRequest = {
 		request: {
-			baseURL: 'https://discord.com/api/v10',
-			url: '/users/@me',
+			baseURL: 'https://discord.com/api/v10/',
+			url: '/users/@me/guilds',
 		},
 	};
 }

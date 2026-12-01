@@ -1,141 +1,235 @@
-/*
- * Based on n8n-nodes-discord-trigger by katerlol (MIT), https://github.com/katerlol/n8n-discord-trigger.
- */
-import type { ILoadOptionsFunctions, INodePropertyOptions } from 'n8n-workflow';
-import { ensureBotStarted } from './bot';
-import { connectToBot, offLater } from './ipc';
-
-export const CREDENTIAL_NAME = 'discordBotTriggerApi';
+import ipc from 'node-ipc';
+import { INodePropertyOptions } from 'n8n-workflow';
+import axios from "axios";
 
 export interface ICredentials {
-	token: string;
+    clientId: string;
+    token: string;
+    apiKey: string;
+    baseUrl: string;
 }
 
-const LOGIN_TIMEOUT_MS = 30_000;
-const LIST_TIMEOUT_MS = 15_000;
-const END_MESSAGE = ' - Close and reopen this node modal once you have made changes.';
+export const connection = (credentials: ICredentials): Promise<string> => {
+    return new Promise((resolve, reject) => {
+        if (!credentials || !credentials.token || !credentials.clientId) {
+            reject('credentials missing');
+            return;
+        }
 
-export function readCredentials(raw: unknown): ICredentials {
-	const value = typeof raw === 'object' && raw !== null ? (raw as { token?: unknown }).token : undefined;
-	const token = typeof value === 'string' ? value.trim() : '';
-	return { token };
+        const timeout = setTimeout(() => reject('timeout'), 15000);
+
+        ipc.config.retry = 1500;
+        ipc.connectTo('bot', () => {
+            ipc.of.bot.emit('credentials', credentials);
+
+            ipc.of.bot.on('credentials', (data: string) => {
+                clearTimeout(timeout);
+                if (data === 'error') reject('Invalid credentials');
+                else if (data === 'missing') reject('Token or clientId missing');
+                else if (data === 'login') reject('Already logging in');
+                else if (data === 'different') resolve('Already logging in with different credentials');
+                else resolve(data); // ready / already
+            });
+        });
+    });
+};
+
+
+export const getChannels = async (that: any, guildIds: string[]): Promise<INodePropertyOptions[]> => {
+    const endMessage = ' - Close and reopen this node modal once you have made changes.';
+
+    const credentials = await that.getCredentials('discordBotTriggerApi').catch((e: any) => e);
+    const res = await connection(credentials).catch((e) => e);
+    if (!['ready', 'already'].includes(res)) {
+        return [
+            {
+                name: res + endMessage,
+                value: 'false',
+            },
+        ];
+    }
+
+    const channelsRequest = () =>
+        new Promise((resolve) => {
+            const timeout = setTimeout(() => resolve(''), 15000);
+
+            ipc.config.retry = 1500;
+            ipc.connectTo('bot', () => {
+                ipc.of.bot.emit('list:channels', {guildIds: guildIds, token: credentials.token});
+
+                ipc.of.bot.on('list:channels', (data: { name: string; value: string }[]) => {
+                    clearTimeout(timeout);
+                    resolve(data);
+                });
+            });
+        });
+
+    const channels = await channelsRequest().catch((e) => e);
+
+    let message = 'Unexpected error';
+
+    if (channels) {
+        if (Array.isArray(channels) && channels.length) return channels;
+        else
+            message =
+                'Your Discord server has no text channels, please add at least one text channel' +
+                endMessage;
+    }
+
+    return [
+        {
+            name: message,
+            value: 'false',
+        },
+    ];
+};
+
+
+export const getGuilds = async (that: any): Promise<INodePropertyOptions[]> => {
+    const endMessage = ' - Close and reopen this node modal once you have made changes.';
+
+    const credentials = await that.getCredentials('discordBotTriggerApi').catch((e: any) => e);
+    const res = await connection(credentials).catch((e) => e);
+    if (!['ready', 'already'].includes(res)) {
+        return [
+            {
+                name: res + endMessage,
+                value: 'false',
+            },
+        ];
+    }
+
+    const guildsRequest = () =>
+        new Promise((resolve) => {
+            const timeout = setTimeout(() => resolve(''), 15000);
+
+            ipc.config.retry = 1500;
+            ipc.connectTo('bot', () => {
+                ipc.of.bot.emit('list:guilds', { token: credentials.token });
+
+                ipc.of.bot.on('list:guilds', (data: { name: string; value: string }[]) => {
+                    clearTimeout(timeout);
+                    resolve(data);
+                });
+            });
+        });
+
+    const guilds = await guildsRequest().catch((e) => e);
+
+    let message = 'Unexpected error';
+
+    if (guilds) {
+        if (Array.isArray(guilds) && guilds.length) return guilds;
+        else
+            message =
+                'Your bot is not part of any guilds. Please add the bot to at least one guild.' +
+                endMessage;
+    }
+
+    return [
+        {
+            name: message,
+            value: 'false',
+        },
+    ];
+};
+
+export interface IRole {
+    name: string;
+    id: string;
 }
 
-/**
- * Asks the bot server to log this token in (once per token) and waits until it is ready.
- * Resolves with 'ready' or 'already'; rejects with a readable reason.
- */
-export const connection = async (credentials: ICredentials): Promise<string> => {
-	if (!credentials?.token) {
-		throw new Error('The bot token is missing in the credential');
-	}
-	// The bot server of this n8n process, started on first use.
-	ensureBotStarted();
-	const bot = await connectToBot();
-	return await new Promise<string>((resolve, reject) => {
-		let settled = false;
-		const finish = (fn: () => void): void => {
-			if (settled) return;
-			settled = true;
-			clearTimeout(timeout);
-			clearInterval(retry);
-			offLater(bot, 'credentials', onAnswer);
-			fn();
-		};
-		const onAnswer = (data: string): void => {
-			if (data === 'ready' || data === 'already') finish(() => resolve(data));
-			else if (data === 'error') finish(() => reject(new Error('Discord refused the bot token, or the login failed')));
-			else if (data === 'missing') finish(() => reject(new Error('The bot token is missing in the credential')));
-			// 'login': another node is logging the same bot in; ask again until it is ready.
-		};
-		const timeout = setTimeout(
-			() => finish(() => reject(new Error('Timed out waiting for the Discord bot to log in'))),
-			LOGIN_TIMEOUT_MS,
-		);
-		const retry = setInterval(() => bot.emit('credentials', credentials), 2_000);
-		bot.on('credentials', onAnswer);
-		bot.emit('credentials', credentials);
-	});
+export const getRoles = async (that: any, selectedGuildIds: string[]): Promise<INodePropertyOptions[]> => {
+    const endMessage = ' - Close and reopen this node modal once you have made changes.';
+
+    const credentials = await that.getCredentials('discordBotTriggerApi').catch((e: any) => e);
+    const res = await connection(credentials).catch((e) => e);
+    if (!['ready', 'already'].includes(res)) {
+        return [
+            {
+                name: res + endMessage,
+                value: 'false',
+            },
+        ];
+    }
+
+    const rolesRequest = () =>
+        new Promise((resolve) => {
+            const timeout = setTimeout(() => resolve(''), 15000);
+
+            ipc.config.retry = 1500;
+            ipc.connectTo('bot', () => {
+                ipc.of.bot.emit('list:roles', { guildIds: selectedGuildIds, token: credentials.token });
+
+                ipc.of.bot.on('list:roles', (data: any) => {
+                    clearTimeout(timeout);
+                    resolve(data);
+                });
+            });
+        });
+
+    const roles = await rolesRequest().catch((e) => e);
+
+    let message = 'Unexpected error';
+
+    if (roles) {
+        if (Array.isArray(roles)) {
+            const filtered = roles.filter((r: any) => r.name !== '@everyone');
+            if (filtered.length) return filtered;
+            else
+                message =
+                    'Your Discord server has no roles, please add at least one if you want to restrict the trigger to specific users' +
+                    endMessage;
+        } else message = 'Something went wrong' + endMessage;
+    }
+
+    return [
+        {
+            name: message,
+            value: 'false',
+        },
+    ];
 };
 
-async function listRequest<T>(event: string, payload: Record<string, unknown>): Promise<T | ''> {
-	const bot = await connectToBot();
-	return await new Promise<T | ''>((resolve) => {
-		const onAnswer = (data: T): void => {
-			clearTimeout(timeout);
-			offLater(bot, event, onAnswer);
-			resolve(data);
-		};
-		const timeout = setTimeout(() => {
-			bot.off(event, onAnswer);
-			resolve('');
-		}, LIST_TIMEOUT_MS);
-		bot.on(event, onAnswer);
-		bot.emit(event, payload);
-	});
+
+export const checkWorkflowStatus = async (n8nApiUrl: String, apiToken: String, workflowId: String): Promise<boolean> => {
+    const apiUrl = `${removeTrailingSlash(n8nApiUrl)}/workflows/${workflowId}`;
+    return new Promise((resolve, reject) => {
+        axios.get(apiUrl, {
+            headers: {
+                'X-N8N-API-KEY': `${apiToken}`,
+            },
+        }).then(response => {
+            // return if workflow is active or not
+            resolve(response.data.active);
+        }).catch(e => {
+            console.error('Error checking workflow status:', e.message);
+            reject(e);
+        });
+    });
 }
 
-async function loggedIn(that: ILoadOptionsFunctions): Promise<ICredentials | INodePropertyOptions[]> {
-	const credentials = readCredentials(await that.getCredentials(CREDENTIAL_NAME).catch(() => undefined));
-	try {
-		await connection(credentials);
-		return credentials;
-	} catch (error) {
-		return [{ name: `${error instanceof Error ? error.message : String(error)}${END_MESSAGE}`, value: 'false' }];
-	}
+
+
+export const ipcRequest = (type: string, parameters: any): Promise<any> => {
+    return new Promise((resolve) => {
+        ipc.config.retry = 1500;
+        ipc.connectTo('bot', () => {
+            ipc.of.bot.on(`callback:${type}`, (data: any) => {
+                console.log("response fired", data);
+                resolve(data);
+            });
+
+            // send event to bot
+            ipc.of.bot.emit(type, parameters);
+        });
+    });
+};
+
+
+function removeTrailingSlash(url: String) {
+    if (url.endsWith('/')) {
+        return url.slice(0, -1);
+    }
+    return url;
 }
-
-export const getChannels = async (that: ILoadOptionsFunctions, guildIds: string[]): Promise<INodePropertyOptions[]> => {
-	const credentials = await loggedIn(that);
-	if (Array.isArray(credentials)) return credentials;
-	const channels = await listRequest<INodePropertyOptions[]>('list:channels', {
-		guildIds,
-		token: credentials.token,
-	});
-	if (Array.isArray(channels) && channels.length) return channels;
-	return [
-		{
-			name: channels
-				? 'Your Discord server has no text channels, please add at least one text channel' + END_MESSAGE
-				: 'Unexpected error' + END_MESSAGE,
-			value: 'false',
-		},
-	];
-};
-
-export const getGuilds = async (that: ILoadOptionsFunctions): Promise<INodePropertyOptions[]> => {
-	const credentials = await loggedIn(that);
-	if (Array.isArray(credentials)) return credentials;
-	const guilds = await listRequest<INodePropertyOptions[]>('list:guilds', { token: credentials.token });
-	if (Array.isArray(guilds) && guilds.length) return guilds;
-	return [
-		{
-			name: guilds
-				? 'Your bot is not part of any guilds. Please add the bot to at least one guild.' + END_MESSAGE
-				: 'Unexpected error' + END_MESSAGE,
-			value: 'false',
-		},
-	];
-};
-
-export const getRoles = async (that: ILoadOptionsFunctions, guildIds: string[]): Promise<INodePropertyOptions[]> => {
-	const credentials = await loggedIn(that);
-	if (Array.isArray(credentials)) return credentials;
-	const roles = await listRequest<INodePropertyOptions[]>('list:roles', {
-		guildIds,
-		token: credentials.token,
-	});
-	if (Array.isArray(roles)) {
-		const filtered = roles.filter((role) => role.name !== '@everyone');
-		if (filtered.length) return filtered;
-		return [
-			{
-				name:
-					'Your Discord server has no roles, please add at least one if you want to restrict the trigger to specific users' +
-					END_MESSAGE,
-				value: 'false',
-			},
-		];
-	}
-	return [{ name: 'Something went wrong' + END_MESSAGE, value: 'false' }];
-};

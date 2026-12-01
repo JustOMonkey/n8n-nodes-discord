@@ -1,47 +1,29 @@
-/* eslint-disable @typescript-eslint/no-explicit-any, no-console -- forked from n8n-nodes-discord-trigger and kept close to it; console lines go to the n8n logs */
-/*
- * Based on n8n-nodes-discord-trigger by katerlol (MIT), https://github.com/katerlol/n8n-discord-trigger.
- * Changes: own IPC instance and socket, token-only login, one answer per request, typing loops,
- * messages sent as raw REST bodies (classic or Components V2).
- */
-import { createHash } from 'node:crypto';
 import {
-    Client, GatewayIntentBits, ChannelType,
+    Client, GatewayIntentBits, ChannelType, Guild,
+    EmbedBuilder,
+    ColorResolvable,
+    AttachmentBuilder,
     TextChannel,
+    Message,
+    ActionRowBuilder,
+    ButtonBuilder,
+    ButtonStyle,
     Partials,
-    Routes,
-    type Interaction,
-    type RawFile,
-    type Message,
-    type Guild,
 } from 'discord.js';
 
-import { describeDiscordError } from '../shared/api/errors';
-import { DEFAULT_TYPING_MAX_MS, TYPING_MAX_LIMIT_MS } from '../shared/typing/loops';
-import { ANSWER_EVENT, getIpc } from './ipc';
+import ipc from 'node-ipc';
+import {
+    ICredentials,
+} from './helper';
 import settings from './settings';
-import type { IDiscordNodeActionParameters } from './DiscordInteraction/DiscordInteraction.node';
+import { IDiscordInteractionMessageParameters, IDiscordNodeActionParameters } from './DiscordInteraction/DiscordInteraction.node';
 
-const BOT_STARTED = Symbol.for('justonemonkey.n8n-nodes-discord.botStarted');
+export default function () {
+    ipc.config.id = 'bot';
+    ipc.config.retry = 1500;
+    ipc.config.silent = true;
 
-/**
- * Starts the bot server once per n8n process, from whichever node of this package needs it first.
- * n8n runs node code in its own process, so there is no condition on how n8n was launched (the
- * original skipped the bot when `process.send` existed, which is true when n8n is started by a
- * parent process, and then nothing ever answered).
- */
-export function ensureBotStarted(): void {
-    if (Reflect.get(globalThis, BOT_STARTED) === true) {
-        return;
-    }
-    Reflect.set(globalThis, BOT_STARTED, true);
-    startBot();
-}
-
-export default function startBot(): void {
-    const ipc = getIpc();
-
-    function spawnClient(token: string) : Client {
+    function spawnClient(token: string, clientId: string) : Client {
 
         const client = new Client({
             intents: [
@@ -448,43 +430,17 @@ export default function startBot(): void {
                 console.log(`Discord bot (${client.user.id}) is ready and listening for messages`);
         });
 
+        client.login(token).catch(console.error);
+
         return client;
     }
 
-    // The bot lives in the main n8n process; the trigger and interaction nodes talk to it over
-    // this package's own IPC socket (see ipc.ts).
+    // nodes are executed in a child process, the Discord bot is executed in the main process
+    // so it's not stopped when a node execution end
+    // we use ipc to communicate between the node execution process and the bot
+    // ipc is serving in the main process & childs connect to it using the ipc client
     ipc.serve(function () {
-        console.log(`Discord (JOM) ipc bot server started`);
-
-        /** Runs a request and answers it exactly once, on the requester's socket. */
-        const answer = (
-            socket: any,
-            requestId: string,
-            run: () => Promise<unknown>,
-        ): void => {
-            void run().then(
-                (result) => {
-                    ipc.server.emit(socket, ANSWER_EVENT, { requestId, ok: true, result });
-                },
-                (error: unknown) => {
-                    const described = describeDiscordError(error);
-                    ipc.server.emit(socket, ANSWER_EVENT, {
-                        requestId,
-                        ok: false,
-                        error: described.message,
-                        description: described.description,
-                    });
-                },
-            );
-        };
-
-        const readyClient = (token: string): Client => {
-            const client = settings.clientMap[token];
-            if (!client || !settings.readyClients[token]) {
-                throw new Error('The Discord bot is not logged in yet; retry in a few seconds');
-            }
-            return client;
-        };
+        console.log(`ipc bot server started`);
 
         ipc.server.on('triggerNodeRegistered', (data: any, socket: any) => {
             // set the specific node parameters for a later iteration when we get messages
@@ -495,13 +451,14 @@ export default function startBot(): void {
             };
         });
 
-        ipc.server.on('triggerNodeRemoved', (data: { nodeId: string }) => {
+        ipc.server.on('triggerNodeRemoved', (data: { nodeId: string }, socket: any) => {
             // remove the specific node parameters because the node was removed
             console.log(`Removing trigger node: ${data.nodeId}`);
             for (const token in settings.triggerNodes) {
                 delete settings.triggerNodes[token][data.nodeId];
             }
         });
+
 
         ipc.server.on('list:roles', (data: {guildIds: string[], token: string}, socket: any) => {
             try {
@@ -579,16 +536,16 @@ export default function startBot(): void {
 
 
 
-        ipc.server.on('credentials', (data: { token: string }, socket: any) => {
-            const { token } = data;
+        ipc.server.on('credentials', (data: ICredentials, socket: any) => {
+            const { token, clientId } = data;
 
-            if (!token) {
+            if (!token || !clientId) {
                 ipc.server.emit(socket, 'credentials', 'missing');
                 return;
             }
 
             if (settings.readyClients[token]) {
-                ipc.server.emit(socket, 'credentials', 'already');
+               ipc.server.emit(socket, 'credentials', 'already');
                 return;
             }
 
@@ -599,211 +556,309 @@ export default function startBot(): void {
 
             settings.loginQueue[token] = true;
             try {
-                const client = spawnClient(token);
+                const client = spawnClient(token, clientId);
                 settings.clientMap[token] = client;
-                if (!settings.triggerNodes[token]) settings.triggerNodes[token] = {};
+                settings.triggerNodes[token] = {};
+                settings.credentials[token] = { token, clientId };
 
                 client.once('ready', () => {
                     settings.readyClients[token] = true;
                     settings.loginQueue[token] = false;
+
+                    // Optional: set REST token if needed
                     client.rest.setToken(token);
-                    console.log(`Discord bot logged in as ${client.user?.tag} (${client.user?.id})`);
+
+                    console.log(`Logged in as ${client.user?.tag} (${clientId})`);
                     ipc.server.emit(socket, 'credentials', 'ready');
                 });
 
-                client.login(token).catch((err: unknown) => {
-                    console.error('Discord refused the bot login', err);
+                 client.on('error', (err) => {
+                    console.error(`Client error for ${token}`, err);
                     settings.loginQueue[token] = false;
-                    delete settings.clientMap[token];
-                    void client.destroy();
                     ipc.server.emit(socket, 'credentials', 'error');
                 });
 
-                client.on('error', (err) => {
-                    console.error('Discord client error', err);
-                    settings.loginQueue[token] = false;
-                    ipc.server.emit(socket, 'credentials', 'error');
-                });
             } catch (err) {
                 settings.loginQueue[token] = false;
-                console.error('Failed to log the Discord bot in', err);
+                console.error(`Failed to login client for ${token}`, err);
                 ipc.server.emit(socket, 'credentials', 'error');
             }
         });
 
-        // Sends a message built by the Discord Interaction node (classic or Components V2) through
-        // the REST API, so the channel does not need to be in the cache. The typing loop of the
-        // channel is released first: the message ends the indicator.
-        ipc.server.on('request:send', (data: SendRequest, socket: any) => {
-            answer(socket, data.requestId, async () => {
-                const client = readyClient(data.token);
-                await settings.typing.release(typingKey(data.token, data.channelId), data.executionId ?? '');
-                return await client.rest.post(Routes.channelMessages(data.channelId), {
-                    body: data.body,
-                    ...filesOf(data.files),
-                });
-            });
-        });
+        ipc.server.on('send:message', async (data: {token: string,  nodeParameters: IDiscordInteractionMessageParameters }, socket: any) => {
+            try {
 
-        ipc.server.on('request:typing:start', (data: TypingRequest, socket: any) => {
-            answer(socket, data.requestId, async () => {
-                const client = readyClient(data.token);
-                const maxMs = Math.min(
-                    Math.max(Number(data.maxMs) || DEFAULT_TYPING_MAX_MS, 10_000),
-                    TYPING_MAX_LIMIT_MS,
-                );
-                await settings.typing.start(
-                    typingKey(data.token, data.channelId),
-                    data.executionId ?? '',
-                    async () => await client.rest.post(Routes.channelTyping(data.channelId)),
-                    maxMs,
-                );
-                return { channelId: data.channelId, typing: true, maxSeconds: maxMs / 1000 };
-            });
-        });
+                console.log(`send message for ${data.token}`);
 
-        ipc.server.on('request:typing:stop', (data: TypingRequest, socket: any) => {
-            answer(socket, data.requestId, async () => {
-                const wasTyping = await settings.typing.release(typingKey(data.token, data.channelId), data.executionId ?? '');
-                return { channelId: data.channelId, wasTyping };
-            });
-        });
-
-        ipc.server.on('request:action', (data: { token: string; requestId: string; nodeParameters: IDiscordNodeActionParameters }, socket: any) => {
-            answer(socket, data.requestId, async () => {
-                const client = readyClient(data.token);
+                const client = settings.clientMap[data.token];
+                
                 const nodeParameters = data.nodeParameters;
+                if (!client || !settings.readyClients[data.token]) return;
+                console.log("client ready", client.user?.tag );
+                
 
-                // remove messages
-                if (nodeParameters.actionType === 'removeMessages') {
-                    const channel = await client.channels.fetch(nodeParameters.channelId);
-                    if (!channel || !channel.isTextBased() || channel.isDMBased()) {
-                        throw new Error('The channel was not found, or is not a server text channel');
-                    }
-                    await (channel as TextChannel).bulkDelete(nodeParameters.removeMessagesNumber, true);
-                }
+                // fetch channel
+                const channel = <TextChannel>client.channels.cache.get(nodeParameters.channelId);
+                if (!channel || !channel.isTextBased()) return;
 
-                // add or remove roles
-                else if (['addRole', 'removeRole'].includes(nodeParameters.actionType)) {
-                    const guild = await client.guilds.fetch(nodeParameters.guildId);
-                    const guildMember = await guild.members.fetch(nodeParameters.userId as string);
-                    const roles = guildMember.roles;
+                const preparedMessage = prepareMessage(nodeParameters);
 
-                    // Split the roles that are set in the parameters into individual ones or initialize as empty if no roles are set.
-                    const roleUpdateIds = (typeof nodeParameters.roleUpdateIds === 'string' ? nodeParameters.roleUpdateIds.split(',') : nodeParameters.roleUpdateIds) ?? [];
-                    for (const roleId of roleUpdateIds.map((id) => id.trim()).filter((id) => id !== '')) {
-                        if (!roles.cache.has(roleId) && nodeParameters.actionType === 'addRole')
-                            await roles.add(roleId);
-                        else if (roles.cache.has(roleId) && nodeParameters.actionType === 'removeRole')
-                            await roles.remove(roleId);
-                    }
-                }
-
-                return { action: nodeParameters.actionType };
-            });
+                // finally send the message and report back to the listener
+                const message = await channel.send(preparedMessage);
+                ipc.server.emit(socket, 'callback:send:message', {
+                    channelId: channel.id,
+                    messageId: message.id
+                });
+            } catch (e) {
+                console.log(`${e}`);
+                ipc.server.emit(socket, 'callback:send:message', false);
+            }
         });
 
-        // Sends the built message with Yes / No buttons and waits for a click on that message.
-        ipc.server.on('request:confirmation', (data: ConfirmRequest, socket: any) => {
-            answer(socket, data.requestId, async () => {
-                const client = readyClient(data.token);
-                await settings.typing.release(typingKey(data.token, data.channelId), data.executionId ?? '');
 
-                const buttons = {
-                    type: 1,
-                    components: [
-                        { type: 2, style: 3, custom_id: CONFIRM_YES, label: data.yesLabel || 'Yes' },
-                        { type: 2, style: 4, custom_id: CONFIRM_NO, label: data.noLabel || 'No' },
-                    ],
+        ipc.server.on('send:action', async (data: {token: string, nodeParameters: IDiscordNodeActionParameters}, socket: any) => {
+            try {
+                const client = settings.clientMap[data.token];
+                const nodeParameters = data.nodeParameters;
+                if (!client || !settings.readyClients[data.token]) return;
+
+                const performAction = async () => {
+                    // remove messages
+                    if (nodeParameters.actionType === 'removeMessages') {
+                        const channel = <TextChannel>client.channels.cache.get(nodeParameters.channelId);
+                        if (!channel || !channel.isTextBased()) {
+                            ipc.server.emit(socket, `callback:send:action`, false);;
+                            return;
+                        }
+
+                        await channel.bulkDelete(nodeParameters.removeMessagesNumber).catch((e: any) => console.log(`${e}`, client));
+                    }
+
+                    // add or remove roles
+                    else if (['addRole', 'removeRole'].includes(nodeParameters.actionType)) {
+                        const guild = await client.guilds.cache.get(nodeParameters.guildId);
+                        if (!guild) {
+                            ipc.server.emit(socket, `callback:send:action`, false);
+                            return;
+                        }
+
+                        const user = await client.users.fetch(nodeParameters.userId as string);
+                        const guildMember = await guild.members.fetch(user);
+                        const roles = guildMember.roles;
+
+                        // Split the roles that are set in the parameters into individual ones or initialize as empty if no roles are set.
+                        const roleUpdateIds = (typeof nodeParameters.roleUpdateIds === 'string' ? nodeParameters.roleUpdateIds.split(',') : nodeParameters.roleUpdateIds) ?? [];
+                        for (const roleId of roleUpdateIds) {
+                            if (!roles.cache.has(roleId) && nodeParameters.actionType === 'addRole')
+                                roles.add(roleId);
+                            else if (roles.cache.has(roleId) && nodeParameters.actionType === 'removeRole')
+                                roles.remove(roleId);
+                        }
+                    }
                 };
-                const components = Array.isArray(data.body.components) ? data.body.components : [];
-                const sent = (await client.rest.post(Routes.channelMessages(data.channelId), {
-                    body: { ...data.body, components: [...components, buttons] },
-                    ...filesOf(data.files),
-                })) as { id: string };
 
-                const confirmed = await new Promise<boolean | null>((resolve) => {
-                    const cleanup = (): void => {
-                        clearTimeout(timer);
-                        client.off('interactionCreate', onInteraction);
-                    };
-                    const onInteraction = (interaction: Interaction): void => {
-                        if (!interaction.isButton() || interaction.message.id !== sent.id) return;
-                        cleanup();
-                        void interaction.deferUpdate().catch(() => undefined);
-                        resolve(
-                            interaction.customId === CONFIRM_YES
-                                ? true
-                                : interaction.customId === CONFIRM_NO
-                                  ? false
-                                  : null,
-                        );
-                    };
-                    const timer = setTimeout(() => {
-                        cleanup();
-                        resolve(null); // no answer before the timeout
-                    }, data.timeoutMs);
-                    client.on('interactionCreate', onInteraction);
+                await performAction();
+                console.log("action done");
+
+                ipc.server.emit(socket, `callback:send:action`, {
+                    action: nodeParameters.actionType,
                 });
 
-                await client.rest
-                    .delete(Routes.channelMessage(data.channelId, sent.id))
-                    .catch(() => undefined);
-                return { confirmed, messageId: sent.id };
-            });
+            } catch (e) {
+                console.log(`${e}`);
+                ipc.server.emit(socket, `callback:send:action`, false);
+            }
+        });
+
+
+        ipc.server.on('send:confirmation', async (data: {token: string, nodeParameters: any}, socket: any) => {
+            try {
+                console.log(`send confirmation for ${data.token}`, data.nodeParameters);
+                
+                const client = settings.clientMap[data.token];
+                const nodeParameters = data.nodeParameters;
+                if (!client || !settings.readyClients[data.token]) return;
+ 
+                // fetch channel
+                const channel = <TextChannel>client.channels.cache.get(nodeParameters.channelId);
+                if (!channel || !channel.isTextBased()) return;
+
+                let confirmationMessage: Message | null = null;
+
+                let collectorTimeout = 60 * 1000; // 1 minute
+                if (nodeParameters.additionalConfirmationFields.timeout > 0) {
+                    collectorTimeout = parseInt(nodeParameters.additionalConfirmationFields.timeout) * 1000;
+                }
+
+                // prepare embed messages, if they are set by the client
+                const confirmed = await new Promise<Boolean | null>(async resolve => {
+                    const preparedMessage = prepareMessage(nodeParameters);
+                    // @ts-ignore
+                    prepareMessage.ephemeral = true;
+
+                    const collector = channel.createMessageComponentCollector({
+                        max: 1, // The number of times a user can click on the button
+                        time: collectorTimeout, // The amount of time the collector is valid for in milliseconds,
+                    });
+                    let isResolved = false;
+                    collector.on("collect", (interaction) => {
+
+                        if (interaction.customId === "yes") {
+                            interaction.message.delete();
+                            isResolved = true;
+                            return resolve(true);
+                        } else if (interaction.customId === "no") {
+                            interaction.message.delete();
+                            isResolved = true;
+                            return resolve(false);
+                        }
+
+                        interaction.message.delete();
+                        isResolved = true;
+                        resolve(null);
+                    });
+
+                    collector.on("end", (collected) => {
+                        if (!isResolved)
+                            resolve(null);
+                        confirmationMessage?.delete();
+                        throw Error("Confirmed message could not be resolved");
+                    });
+
+                    const yesLabel = nodeParameters.additionalConfirmationFields.yesLabel || 'Yes';
+                    const noLabel = nodeParameters.additionalConfirmationFields.noLabel || 'No';
+                    preparedMessage.components = [new ActionRowBuilder().addComponents([
+                        new ButtonBuilder()
+                            .setCustomId(`yes`)
+                            .setLabel(yesLabel)
+                            .setStyle(ButtonStyle.Success),
+                        new ButtonBuilder()
+                            .setCustomId('no')
+                            .setLabel(noLabel)
+                            .setStyle(ButtonStyle.Danger),
+                    ])];
+
+                    confirmationMessage = await channel.send(preparedMessage);
+                });
+
+                console.log("sending callback to node ", confirmed);
+                ipc.server.emit(socket, 'callback:send:confirmation', { confirmed: confirmed, success: true });
+            } catch (e) {
+                console.log(`${e}`);
+                ipc.server.emit(socket, 'callback:send:confirmation', { confirmed: null, success: true });
+            }
         });
     });
 
-    ipc.server.on('error', (error: unknown) => {
-        console.error('Discord (JOM) ipc bot server error', error);
-    });
     ipc.server.start();
 }
 
-const CONFIRM_YES = 'jom-confirm:yes';
-const CONFIRM_NO = 'jom-confirm:no';
+function prepareMessage(nodeParameters: any): any {
+    // prepare embed messages, if they are set by the client
+    const embedFiles = [];
+    let embed: EmbedBuilder | undefined;
+    if (nodeParameters.embed) {
+        embed = new EmbedBuilder();
+        if (nodeParameters.title) embed.setTitle(nodeParameters.title);
+        if (nodeParameters.url) embed.setURL(nodeParameters.url);
+        if (nodeParameters.description) embed.setDescription(nodeParameters.description);
+        if (nodeParameters.color) embed.setColor(nodeParameters.color as ColorResolvable);
+        if (nodeParameters.timestamp)
+            embed.setTimestamp(Date.parse(nodeParameters.timestamp));
+        if (nodeParameters.footerText) {
+            let iconURL = nodeParameters.footerIconUrl;
+            if (iconURL && iconURL.match(/^data:/)) {
+                const buffer = Buffer.from(iconURL.split(',')[1], 'base64');
+                const reg = new RegExp(/data:image\/([a-z]+);base64/gi);
+                let mime = reg.exec(nodeParameters.footerIconUrl) ?? [];
+                const file = new AttachmentBuilder(buffer, { name: `footer.${mime[1]}` });
+                embedFiles.push(file);
+                iconURL = `attachment://footer.${mime[1]}`;
+            }
+            embed.setFooter({
+                text: nodeParameters.footerText,
+                ...(iconURL ? { iconURL } : {}),
+            });
+        }
+        if (nodeParameters.imageUrl) {
+            if (nodeParameters.imageUrl.match(/^data:/)) {
+                const buffer = Buffer.from(nodeParameters.imageUrl.split(',')[1], 'base64');
+                const reg = new RegExp(/data:image\/([a-z]+);base64/gi);
+                let mime = reg.exec(nodeParameters.imageUrl) ?? [];
+                const file = new AttachmentBuilder(buffer, { name: `image.${mime[1]}` });
+                embedFiles.push(file);
+                embed.setImage(`attachment://image.${mime[1]}`);
+            } else embed.setImage(nodeParameters.imageUrl);
+        }
+        if (nodeParameters.thumbnailUrl) {
+            if (nodeParameters.thumbnailUrl.match(/^data:/)) {
+                const buffer = Buffer.from(nodeParameters.thumbnailUrl.split(',')[1], 'base64');
+                const reg = new RegExp(/data:image\/([a-z]+);base64/gi);
+                let mime = reg.exec(nodeParameters.thumbnailUrl) ?? [];
+                const file = new AttachmentBuilder(buffer, { name: `thumbnail.${mime[1]}` });
+                embedFiles.push(file);
+                embed.setThumbnail(`attachment://thumbnail.${mime[1]}`);
+            } else embed.setThumbnail(nodeParameters.thumbnailUrl);
+        }
+        if (nodeParameters.authorName) {
+            let iconURL = nodeParameters.authorIconUrl;
+            if (iconURL && iconURL.match(/^data:/)) {
+                const buffer = Buffer.from(iconURL.split(',')[1], 'base64');
+                const reg = new RegExp(/data:image\/([a-z]+);base64/gi);
+                let mime = reg.exec(nodeParameters.authorIconUrl) ?? [];
+                const file = new AttachmentBuilder(buffer, { name: `author.${mime[1]}` });
+                embedFiles.push(file);
+                iconURL = `attachment://author.${mime[1]}`;
+            }
+            embed.setAuthor({
+                name: nodeParameters.authorName,
+                ...(iconURL ? { iconURL } : {}),
+                ...(nodeParameters.authorUrl ? { url: nodeParameters.authorUrl } : {}),
+            });
+        }
+        if (nodeParameters.fields?.field) {
+            nodeParameters.fields.field.forEach(
+                (field: { name?: string; value?: string; inline?: boolean }) => {
+                    if (embed && field.name && field.value)
+                        embed.addFields({
+                            name: field.name,
+                            value: field.value,
+                            inline: field.inline,
+                        });
+                    else if (embed) embed.addFields({ name: '\u200B', value: '\u200B' });
+                },
+            );
+        }
+    }
 
-interface OutgoingFile {
-    name: string;
-    data: string;
-    contentType?: string;
-}
+    // add all the mentions at the end of the message
+    let mentions = '';
+    nodeParameters.mentionRoles.forEach((role: string) => {
+        mentions += ` <@&${role}>`;
+    });
 
-interface SendRequest {
-    token: string;
-    requestId: string;
-    /** The n8n execution: it releases its own Start Typing in the channel. */
-    executionId?: string;
-    channelId: string;
-    body: Record<string, unknown>;
-    files?: OutgoingFile[];
-}
+    let content = '';
+    if (nodeParameters.content) content += nodeParameters.content;
+    if (mentions) content += mentions;
 
-interface ConfirmRequest extends SendRequest {
-    timeoutMs: number;
-    yesLabel?: string;
-    noLabel?: string;
-}
+    // if there are files, add them aswell
+    let files: any[] = [];
+    if (nodeParameters.files?.file) {
+        files = nodeParameters.files?.file.map((file: { url: string }) => {
+            if (file.url.match(/^data:/)) {
+                return Buffer.from(file.url.split(',')[1], 'base64');
+            }
+            return file.url;
+        });
+    }
+    if (embedFiles.length) files = files.concat(embedFiles);
 
-interface TypingRequest {
-    token: string;
-    requestId: string;
-    executionId?: string;
-    channelId: string;
-    maxMs?: number;
-}
+    // prepare the message object how discord likes it
+    const sendObject = {
+        content: content ?? '',
+        ...(embed ? { embeds: [embed] } : {}),
+        ...(files.length ? { files } : {}),
+    };
 
-/** Files travel over IPC as base64. */
-function filesOf(files: OutgoingFile[] | undefined): { files?: RawFile[] } {
-    const raw = (files ?? []).map((file) => ({
-        name: file.name,
-        data: Buffer.from(file.data, 'base64'),
-        ...(file.contentType ? { contentType: file.contentType } : {}),
-    }));
-    return raw.length > 0 ? { files: raw } : {};
-}
-
-/** Typing loops are per bot and channel; the token is hashed so it never sits in a map key. */
-function typingKey(token: string, channelId: string): string {
-    return `${createHash('sha256').update(token).digest('hex')}:${channelId}`;
+    return sendObject;
 }
